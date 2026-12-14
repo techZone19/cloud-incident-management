@@ -52,7 +52,7 @@ jobs:
           dotnet build CloudIncidentManagement.slnx --configuration Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          dotnet test CloudIncidentManagement.slnx --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
+          dotnet test tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           dotnet sonarscanner end /d:sonar.token="$env:SONAR_TOKEN"

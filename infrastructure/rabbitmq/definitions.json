@@ -1,0 +1,40 @@
+
+{
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "incidents.exchange",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "incidents.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "incidents.exchange",
+      "vhost": "/",
+      "destination": "incidents.queue",
+      "destination_type": "queue",
+      "routing_key": "incident.created",
+      "arguments": {}
+    }
+  ]
+}
