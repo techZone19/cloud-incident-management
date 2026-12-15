@@ -5,6 +5,7 @@
     <Project Path="src/Services/EventIngestion/EventIngestion.Api/EventIngestion.Api.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/EventIngestion.RabbitMq.IntegrationTests/EventIngestion.RabbitMq.IntegrationTests.csproj" />
     <Project Path="tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj" />
   </Folder>
 </Solution>

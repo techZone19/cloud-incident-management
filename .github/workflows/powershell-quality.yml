@@ -1,0 +1,76 @@
+
+name: PowerShell Quality Checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  powershell-quality:
+    name: PowerShell Analysis and Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      - name: Install PowerShell modules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Install-Module -Name Pester `
+            -RequiredVersion 5.9.2 `
+            -Scope CurrentUser -Force
+
+          Install-Module -Name PSScriptAnalyzer `
+            -RequiredVersion 1.25.0 `
+            -Scope CurrentUser -Force
+
+      - name: Run PowerShell static analysis
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
+
+          $findings = @(
+              Invoke-ScriptAnalyzer `
+                -Path infrastructure/rabbitmq/provision-rabbitmq.ps1
+          )
+
+          if ($findings.Count -gt 0) {
+              $findings |
+                Format-Table Severity, RuleName, Line, Message -Wrap
+
+              throw "PowerShell static analysis failed."
+          }
+
+          Write-Information "Static analysis passed." `
+            -InformationAction Continue
+
+      - name: Run Pester tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Import-Module Pester -RequiredVersion 5.9.2
+
+          $configuration = New-PesterConfiguration
+
+          $configuration.Run.Path = 'tests/Infrastructure.Tests'
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+
+          Invoke-Pester -Configuration $configuration

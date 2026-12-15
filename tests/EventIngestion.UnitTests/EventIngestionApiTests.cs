@@ -1,7 +1,5 @@
 
 using System.Net;
-using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace EventIngestion.UnitTests;
 
@@ -11,7 +9,7 @@ public class EventIngestionApiTests
     public async Task PostEvent_WithValidRequest_ReturnsAccepted()
     {
         // Arrange
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new CustomWebApplicationFactory();
         using var client = factory.CreateClient();
 
         var request = new
@@ -33,7 +31,7 @@ public class EventIngestionApiTests
     public async Task PostEvent_WithEmptySource_ReturnsBadRequest()
     {
         // Arrange
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new CustomWebApplicationFactory();
         using var client = factory.CreateClient();
 
         var request = new
@@ -55,7 +53,7 @@ public class EventIngestionApiTests
     public async Task PostEvent_WithEmptyMessage_ReturnsBadRequest()
     {
         // Arrange
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new CustomWebApplicationFactory();
         using var client = factory.CreateClient();
 
         var request = new
