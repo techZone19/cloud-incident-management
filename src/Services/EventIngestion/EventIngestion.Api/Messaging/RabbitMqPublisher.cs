@@ -7,7 +7,7 @@ using RabbitMQ.Client;
 
 namespace EventIngestion.Api.Messaging;
 
-public sealed class RabbitMqPublisher : IEventPublisher
+public sealed partial class RabbitMqPublisher : IEventPublisher
 {
     private readonly IRabbitMqChannelProvider _channelProvider;
     private readonly RabbitMqOptions _options;
@@ -57,11 +57,18 @@ public sealed class RabbitMqPublisher : IEventPublisher
             },
             cancellationToken);
 
-        _logger.LogInformation(
-            "Incident event {EventId} published to exchange {ExchangeName} with routing key {RoutingKey}",
-            incidentEvent.EventId,
-            _options.ExchangeName,
-            _options.RoutingKey);
+        LogIncidentPublished(
+          incidentEvent.EventId,
+          _options.ExchangeName,
+          _options.RoutingKey);
     }
+
+    [LoggerMessage(
+    Level = LogLevel.Information,
+    Message = "Incident event {EventId} published to exchange {ExchangeName} with routing key {RoutingKey}")]
+    private partial void LogIncidentPublished(
+    Guid eventId,
+    string exchangeName,
+    string routingKey);
 
 }

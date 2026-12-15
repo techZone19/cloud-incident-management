@@ -132,7 +132,7 @@ public class RabbitMqPublisherTests
                 It.IsAny<BasicProperties>(),
                 It.IsAny<ReadOnlyMemory<byte>>(),
                 It.IsAny<CancellationToken>()))
-            .Returns(ValueTask.FromException(expectedException));
+            .Returns(() => ValueTask.FromException(expectedException));
 
         var publisher = new RabbitMqPublisher(
             channelProviderMock.Object,
@@ -159,13 +159,13 @@ public class RabbitMqPublisherTests
     }
 
     private static bool IsExpectedPayload(
-        ReadOnlyMemory<byte> body,
-        IncidentCreatedEvent expectedEvent)
+       ReadOnlyMemory<byte> body,
+       IncidentCreatedEvent expectedEvent)
     {
         var actualEvent =
             JsonSerializer.Deserialize<IncidentCreatedEvent>(
                 body.Span,
-                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                JsonSerializerOptions.Web);
 
         return actualEvent == expectedEvent;
     }
