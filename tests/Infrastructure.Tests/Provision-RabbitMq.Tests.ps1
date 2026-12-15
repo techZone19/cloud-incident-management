@@ -52,7 +52,7 @@ Describe "RabbitMQ provisioning" {
     Context "Input validation" {
 
         It "Rejects a missing environment file" {
-            Remove-Item -LiteralPath $envPath
+            Remove-Item -LiteralPath $envPath -Force
 
             { & $scriptPath } |
                 Should -Throw "*Required .env file was not found*"
