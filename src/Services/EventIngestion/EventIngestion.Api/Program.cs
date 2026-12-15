@@ -1,8 +1,10 @@
-using Serilog;
-using EventIngestion.Api.Services;
-using EventIngestion.Api.Contracts;
 using EventIngestion.Api.Configuration;
+using EventIngestion.Api.Contracts;
 using EventIngestion.Api.Messaging;
+using EventIngestion.Api.Services;
+using Microsoft.Extensions.Options;
+using RabbitMQ.Client;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +22,26 @@ builder.Services.AddScoped<IEventIngestionService, EventIngestionService>();
 builder.Services.AddSingleton<IRabbitMqConnectionProvider, RabbitMqConnectionProvider>();
 builder.Services.AddSingleton<IRabbitMqChannelProvider, RabbitMqChannelProvider>();
 builder.Services.AddSingleton<IEventPublisher, RabbitMqPublisher>();
+builder.Services.AddSingleton<IConnectionFactory>(serviceProvider =>
+{
+    var settings = serviceProvider
+        .GetRequiredService<IOptions<RabbitMqOptions>>()
+        .Value;
+
+    return new ConnectionFactory
+    {
+        HostName = settings.HostName,
+        Port = settings.Port,
+        VirtualHost = settings.VirtualHost,
+        UserName = settings.UserName,
+        Password = settings.Password,
+
+        AutomaticRecoveryEnabled = true,
+        TopologyRecoveryEnabled = true,
+
+        NetworkRecoveryInterval = TimeSpan.FromSeconds(5)
+    };
+});
 
 builder.Services.AddHealthChecks();
 builder.Services.AddOptions<RabbitMqOptions>()

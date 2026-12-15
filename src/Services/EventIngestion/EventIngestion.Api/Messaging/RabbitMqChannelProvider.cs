@@ -20,28 +20,36 @@ public sealed class RabbitMqChannelProvider
     }
 
     public async Task ExecuteAsync(
-        Func<IChannel, CancellationToken, Task> operation,
-        CancellationToken cancellationToken = default)
+    Func<IChannel, CancellationToken, Task> operation,
+    CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
+
         await _channelLock.WaitAsync(cancellationToken);
+
         try
         {
             if (_channel is null)
             {
-                var connection = await _connectionProvider.GetConnectionAsync(cancellationToken);
+                var connection =
+                    await _connectionProvider.GetConnectionAsync(
+                        cancellationToken);
+
                 var channelOptions = new CreateChannelOptions(
                     publisherConfirmationsEnabled: true,
                     publisherConfirmationTrackingEnabled: true);
 
-                _channel = await connection.CreateChannelAsync(channelOptions, cancellationToken);
-                _logger.LogInformation("RabbitMQ channel created successfully.");
+                _channel = await connection.CreateChannelAsync(
+                    channelOptions, cancellationToken);
+
+                _logger.LogInformation(
+                    "RabbitMQ channel created successfully.");
             }
 
             if (!_channel.IsOpen)
             {
                 throw new InvalidOperationException(
-                   "RabbitMQ publishing channel is unavailable");
+                    "RabbitMQ publishing channel is unavailable");
             }
 
             await operation(_channel, cancellationToken);
@@ -50,8 +58,6 @@ public sealed class RabbitMqChannelProvider
         {
             _channelLock.Release();
         }
-
-        await operation(_channel, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

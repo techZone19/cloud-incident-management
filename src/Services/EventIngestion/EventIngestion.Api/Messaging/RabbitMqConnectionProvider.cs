@@ -1,13 +1,10 @@
-using System;
-using Microsoft.Extensions.Options;
-using EventIngestion.Api.Configuration;
 using RabbitMQ.Client;
 
 namespace EventIngestion.Api.Messaging;
 
 public sealed class RabbitMqConnectionProvider : IRabbitMqConnectionProvider, IAsyncDisposable
 {
-    private readonly ConnectionFactory _connectionFactory;
+    private readonly IConnectionFactory _connectionFactory;
 
     private readonly ILogger<RabbitMqConnectionProvider> _logger;
 
@@ -15,27 +12,12 @@ public sealed class RabbitMqConnectionProvider : IRabbitMqConnectionProvider, IA
 
     private IConnection? _connection;
 
-    public RabbitMqConnectionProvider
-    (IOptions<RabbitMqOptions> options,
-        ILogger<RabbitMqConnectionProvider> logger
-    )
+    public RabbitMqConnectionProvider(
+     IConnectionFactory connectionFactory,
+     ILogger<RabbitMqConnectionProvider> logger)
     {
+        _connectionFactory = connectionFactory;
         _logger = logger;
-        var settings = options.Value;
-
-        _connectionFactory = new ConnectionFactory
-        {
-            HostName = settings.HostName,
-            Port = settings.Port,
-            VirtualHost = settings.VirtualHost,
-            UserName = settings.UserName,
-            Password = settings.Password,
-
-            AutomaticRecoveryEnabled = true,
-            TopologyRecoveryEnabled = true,
-
-            NetworkRecoveryInterval = TimeSpan.FromSeconds(5)
-        };
     }
 
     public async Task<IConnection> GetConnectionAsync(CancellationToken cancellationToken = default)

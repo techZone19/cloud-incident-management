@@ -27,45 +27,41 @@ public sealed class RabbitMqPublisher : IEventPublisher
     }
 
     public async Task PublishAsync(
-        IncidentCreatedEvent incidentEvent,
-        CancellationToken cancellationToken = default)
+       IncidentCreatedEvent incidentEvent,
+       CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(incidentEvent);
 
-        var body = JsonSerializer.SerializeToUtf8Bytes(incidentEvent, SerializerOptions);
+        var body = JsonSerializer.SerializeToUtf8Bytes(
+            incidentEvent, SerializerOptions);
+
+        var properties = new BasicProperties
+        {
+            ContentType = "application/json",
+            ContentEncoding = "utf-8",
+            Persistent = true,
+            MessageId = incidentEvent.EventId.ToString(),
+            Type = nameof(IncidentCreatedEvent)
+        };
 
         await _channelProvider.ExecuteAsync(
-            async (channel, ct) =>
+            async (channel, token) =>
             {
-                var properties = new BasicProperties
-                {
-                    ContentType = "application/json",
-                    ContentEncoding = "utf-8",
-                    Persistent = true,
-                    MessageId = incidentEvent.EventId.ToString(),
-                    Type = nameof(IncidentCreatedEvent)
-                };
-
-                await _channelProvider.ExecuteAsync(
-                    async (channel, token) =>
-                    {
-                        await channel.BasicPublishAsync(
-                             exchange: _options.ExchangeName,
-                             routingKey: _options.RoutingKey,
-                             mandatory: true,
-                             basicProperties: properties,
-                             body: body,
-                             cancellationToken: token);
-                    },
-                    cancellationToken);
+                await channel.BasicPublishAsync(
+                    exchange: _options.ExchangeName,
+                    routingKey: _options.RoutingKey,
+                    mandatory: true,
+                    basicProperties: properties,
+                    body: body,
+                    cancellationToken: token);
             },
             cancellationToken);
 
         _logger.LogInformation(
-       "Incident event {EventId} published to exchange {ExchangeName} with routing key {RoutingKey}",
-       incidentEvent.EventId,
-       _options.ExchangeName,
-       _options.RoutingKey);
+            "Incident event {EventId} published to exchange {ExchangeName} with routing key {RoutingKey}",
+            incidentEvent.EventId,
+            _options.ExchangeName,
+            _options.RoutingKey);
     }
 
 }

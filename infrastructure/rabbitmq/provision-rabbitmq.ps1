@@ -74,10 +74,15 @@ if ($settings["RABBITMQ_ADMIN_PASSWORD"] -ceq
     throw "Administrator and publisher must use different passwords."
 }
 
-Write-Host "RabbitMQ configuration validated successfully."
+Write-Information "RabbitMQ configuration validated successfully." -InformationAction Continue
 
 # Generate RabbitMQ-compatible salted SHA-256 password hash
-function New-RabbitMqPasswordHash {
+function Get-RabbitMqPasswordHash {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSAvoidUsingPlainTextForPassword',
+        '',
+        Justification = 'RabbitMQ password hashing requires UTF-8 password bytes. The password is not logged or returned.'
+    )]
     param (
         [Parameter(Mandatory = $true)]
         [string]$Password
@@ -117,10 +122,10 @@ function New-RabbitMqPasswordHash {
     return [System.Convert]::ToBase64String($result)
 }
 
-$adminPasswordHash = New-RabbitMqPasswordHash `
+$adminPasswordHash = Get-RabbitMqPasswordHash `
     -Password $settings["RABBITMQ_ADMIN_PASSWORD"]
 
-$publisherPasswordHash = New-RabbitMqPasswordHash `
+$publisherPasswordHash = Get-RabbitMqPasswordHash `
     -Password $settings["RABBITMQ_PUBLISHER_PASSWORD"]
 
 # Validate expected RabbitMQ hash format
@@ -129,7 +134,7 @@ if ($adminPasswordHash.Length -ne 48 -or
     throw "Invalid RabbitMQ password hash format."
 }
 
-Write-Host "RabbitMQ password hashes generated successfully."
+Write-Information "RabbitMQ password hashes generated successfully." -InformationAction Continue
 
 # Load the version-controlled topology
 $definitions = Get-Content `
@@ -195,4 +200,4 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
     $utf8
 )
 
-Write-Host "RabbitMQ local definitions generated successfully."
+Write-Information "RabbitMQ local definitions generated successfully." -InformationAction Continue
