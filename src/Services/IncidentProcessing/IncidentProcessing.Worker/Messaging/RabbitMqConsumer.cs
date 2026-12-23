@@ -306,7 +306,9 @@ public sealed class RabbitMqConsumer
                     try
                     {
                         cleanupFailure = await subscriptionCancellationObserver
-                            .WaitAsync(SubscriptionCleanupTimeout);
+                            .WaitAsync(
+                                SubscriptionCleanupTimeout,
+                                CancellationToken.None);
                     }
                     catch (TimeoutException)
                     {
@@ -346,7 +348,8 @@ public sealed class RabbitMqConsumer
                     try
                     {
                         await cancellationAndDrain.WaitAsync(
-                            ProcessingCancellationTimeout);
+                            ProcessingCancellationTimeout,
+                            CancellationToken.None);
                     }
                     catch (TimeoutException)
                     {
@@ -367,7 +370,9 @@ public sealed class RabbitMqConsumer
 
                     try
                     {
-                        await drainTask.WaitAsync(ProcessingCancellationTimeout);
+                        await drainTask.WaitAsync(
+                            ProcessingCancellationTimeout,
+                            CancellationToken.None);
                     }
                     catch (TimeoutException)
                     {
@@ -388,7 +393,8 @@ public sealed class RabbitMqConsumer
                     try
                     {
                         var disposalFailure = await channelDisposalObserver.WaitAsync(
-                            ChannelDisposalTimeout);
+                            ChannelDisposalTimeout,
+                            CancellationToken.None);
                         if (disposalFailure is not null)
                         {
                             channelDisposalFailed = true;

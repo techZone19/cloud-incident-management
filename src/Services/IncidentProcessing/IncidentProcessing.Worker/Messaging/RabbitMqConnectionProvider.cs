@@ -231,7 +231,7 @@ public sealed class RabbitMqConnectionProvider : IRabbitMqConnectionProvider, IA
                 "RabbitMQ connection-provider cancellation callbacks",
                 failures);
             await activeOperationsDrained;
-            await _connectionLock.WaitAsync();
+            await _connectionLock.WaitAsync(CancellationToken.None);
             lockAcquired = true;
 
             if (_connectionCleanupTask is not null)
