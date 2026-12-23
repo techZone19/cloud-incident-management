@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Services\EventIngestion\EventIngestion.Api\EventIngestion.Api.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\CloudIncidentManagement.Contracts\CloudIncidentManagement.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

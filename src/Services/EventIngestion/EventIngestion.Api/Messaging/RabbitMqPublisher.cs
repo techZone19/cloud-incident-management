@@ -1,7 +1,7 @@
 using System;
 using System.Text.Json;
 using EventIngestion.Api.Configuration;
-using EventIngestion.Api.Contracts;
+using CloudIncidentManagement.Contracts.Events;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
@@ -65,9 +65,9 @@ public sealed partial class RabbitMqPublisher : IEventPublisher
 
     [LoggerMessage(
     Level = LogLevel.Information,
-    Message = "Incident event {EventId} published to exchange {ExchangeName} with routing key {RoutingKey}")]
+    Message = "Incident event {IncidentEventId} published to exchange {ExchangeName} with routing key {RoutingKey}")]
     private partial void LogIncidentPublished(
-    Guid eventId,
+    Guid incidentEventId,
     string exchangeName,
     string routingKey);
 

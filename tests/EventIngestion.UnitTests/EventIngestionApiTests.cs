@@ -1,5 +1,9 @@
 
 using System.Net;
+using System.Text.Json;
+using CloudIncidentManagement.Contracts.Events;
+using EventIngestion.Api.Messaging;
+using Moq;
 
 namespace EventIngestion.UnitTests;
 
@@ -18,12 +22,35 @@ public class EventIngestionApiTests
             Severity = "Critical",
             Message = "Database connection timeout"
         };
+        var publishedEvents = new List<IncidentCreatedEvent>();
+        factory.EventPublisherMock
+            .Setup(publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<IncidentCreatedEvent, CancellationToken>(
+                (incidentEvent, _) => publishedEvents.Add(incidentEvent))
+            .Returns(Task.CompletedTask);
 
         // Act
         var response = await client.PostAsJsonAsync("/api/events", request);
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using var responseJson = await JsonDocument.ParseAsync(
+            await response.Content.ReadAsStreamAsync());
+        var responseBody = responseJson.RootElement;
+        var publishedEvent = Assert.Single(publishedEvents);
+
+        Assert.Equal(publishedEvent.EventId, responseBody.GetProperty("eventId").GetGuid());
+        Assert.Equal("Received", responseBody.GetProperty("status").GetString());
+        Assert.Equal(request.Source, responseBody.GetProperty("source").GetString());
+        Assert.Equal(request.Severity, responseBody.GetProperty("severity").GetString());
+        Assert.Equal(request.Message, responseBody.GetProperty("message").GetString());
+        factory.EventPublisherMock.Verify(
+            publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
 
@@ -46,6 +73,11 @@ public class EventIngestionApiTests
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        factory.EventPublisherMock.Verify(
+            publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
 
@@ -68,5 +100,10 @@ public class EventIngestionApiTests
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        factory.EventPublisherMock.Verify(
+            publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

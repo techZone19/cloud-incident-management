@@ -1,5 +1,5 @@
 using EventIngestion.Api.Configuration;
-using EventIngestion.Api.Contracts;
+using EventIngestion.Api.Endpoints;
 using EventIngestion.Api.Messaging;
 using EventIngestion.Api.Services;
 using Microsoft.Extensions.Options;
@@ -73,30 +73,6 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.MapHealthChecks("/health");
-app.MapPost("/api/events", (EventRequest request, IEventIngestionService eventService) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Source) ||
-       string.IsNullOrWhiteSpace(request.Message))
-    {
-        return Results.BadRequest("Source and Message are required.");
-    }
-
-    var eventId = eventService.ReceiveEvent(
-        request.Source,
-        request.Severity,
-        request.Message);
-
-    return Results.Accepted(
-        value: new
-        {
-            EventId = eventId,
-            Status = "Received",
-            request.Source,
-            request.Severity,
-            request.Message
-        });
-
-});
-
+app.MapEventEndpoints();
 
 await app.RunAsync();

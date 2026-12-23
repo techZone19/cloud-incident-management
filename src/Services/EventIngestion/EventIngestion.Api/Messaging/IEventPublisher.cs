@@ -1,4 +1,4 @@
-using EventIngestion.Api.Contracts;
+using CloudIncidentManagement.Contracts.Events;
 
 namespace EventIngestion.Api.Messaging;
 

@@ -15,6 +15,12 @@ jobs:
     name: Run RabbitMQ Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: rabbitmq-integration-${{ github.run_id }}-${{ github.run_attempt }}
+      RABBITMQ_HOST_AMQP_PORT: "5673"
+      RABBITMQ_HOST_MANAGEMENT_PORT: "15673"
+      RABBITMQ_DEFINITIONS_FILE: ./infrastructure/rabbitmq/definitions.quorum.local.json
+      RABBITMQ_TEST_AMQP_PORT: "5673"
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -36,22 +42,31 @@ jobs:
           admin_password=$(openssl rand -hex 32)
           publisher_name="incident_publisher"
           publisher_password=$(openssl rand -hex 32)
+          consumer_name="incident_consumer"
+          consumer_password=$(openssl rand -hex 32)
           echo "RABBITMQ_ADMIN_USER=$admin_name" > .env
+          echo "RABBITMQ_ADMIN_USER=$admin_name" >> "$GITHUB_ENV"
           echo "::add-mask::$admin_password"
           echo "RABBITMQ_ADMIN_PASSWORD=$admin_password" >> .env
+          echo "RABBITMQ_ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
           echo "RABBITMQ_PUBLISHER_USER=$publisher_name" >> .env
           echo "RABBITMQ_PUBLISHER_USER=$publisher_name" >> "$GITHUB_ENV"
           echo "::add-mask::$publisher_password"
           echo "RABBITMQ_PUBLISHER_PASSWORD=$publisher_password" >> .env
           echo "RABBITMQ_PUBLISHER_PASSWORD=$publisher_password" >> "$GITHUB_ENV"
+          echo "RABBITMQ_CONSUMER_USER=$consumer_name" >> .env
+          echo "RABBITMQ_CONSUMER_USER=$consumer_name" >> "$GITHUB_ENV"
+          echo "::add-mask::$consumer_password"
+          echo "RABBITMQ_CONSUMER_PASSWORD=$consumer_password" >> .env
+          echo "RABBITMQ_CONSUMER_PASSWORD=$consumer_password" >> "$GITHUB_ENV"
           echo "Temporary RabbitMQ credentials generated successfully."
       - name: Provision RabbitMQ configuration
         shell: pwsh
         run: |
           $scriptPath = "./infrastructure/rabbitmq/provision-rabbitmq.ps1"
-          & $scriptPath
+          & $scriptPath -OutputPath "./infrastructure/rabbitmq/definitions.quorum.local.json"
 
-          $definitionsPath = "./infrastructure/rabbitmq/definitions.local.json"
+          $definitionsPath = "./infrastructure/rabbitmq/definitions.quorum.local.json"
 
           if (-not (Test-Path -LiteralPath $definitionsPath -PathType Leaf)) {
               throw "RabbitMQ definitions file was not generated."
@@ -60,9 +75,17 @@ jobs:
       - name: Start RabbitMQ and wait for readiness
         shell: bash
         run: |
-          docker compose up -d --wait --wait-timeout 120
-          docker compose ps
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" up -d --wait --wait-timeout 120
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" ps
+      - name: Run RabbitMQ dead-letter integration test
+        env:
+          RABBITMQ_RUN_DLQ_TESTS: "true"
+        shell: bash
+        run: |
+          dotnet test tests/EventIngestion.RabbitMq.IntegrationTests/EventIngestion.RabbitMq.IntegrationTests.csproj --configuration Release --logger "trx" --filter "FullyQualifiedName~RabbitMqDeadLetterTests"
       - name: Run RabbitMQ Integration Tests
+        env:
+          RABBITMQ_RUN_DLQ_TESTS: "false"
         shell: bash
         run: |
           dotnet test tests/EventIngestion.RabbitMq.IntegrationTests/EventIngestion.RabbitMq.IntegrationTests.csproj --configuration Release --logger "trx"
@@ -72,8 +95,8 @@ jobs:
         timeout-minutes: 2
         shell: bash
         run: |
-          docker compose ps -a || true
-          docker compose logs --tail 100 rabbitmq || true
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" ps -a || true
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" logs --tail 100 rabbitmq || true
       - name: Upload RabbitMQ test reports
         if: always()
         timeout-minutes: 2
@@ -88,10 +111,10 @@ jobs:
         timeout-minutes: 2
         shell: bash
         run: |
-          docker compose down -v
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" down --volumes --remove-orphans
       - name: Cleanup temporary RabbitMQ credentials
         if: always()
         timeout-minutes: 2
         shell: bash
         run: |
-          rm -f .env infrastructure/rabbitmq/definitions.local.json
+          rm -f .env infrastructure/rabbitmq/definitions.quorum.local.json

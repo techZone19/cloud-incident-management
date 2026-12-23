@@ -22,6 +22,20 @@ public class RabbitMqAuthenticationTests
     }
 
     [Fact]
+    public async Task ConnectAsync_WithValidConsumerCredentials_ShouldSucceed()
+    {
+        // Arrange
+        var factory = RabbitMqTestConfiguration.CreateConsumerConnectionFactory();
+
+        // Act
+        await using var connection =
+            await factory.CreateConnectionAsync();
+
+        // Assert
+        Assert.True(connection.IsOpen);
+    }
+
+    [Fact]
     public async Task ConnectAsync_WithInvalidPassword_ShouldFail()
     {
         // Arrange

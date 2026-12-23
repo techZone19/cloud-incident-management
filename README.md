@@ -48,6 +48,9 @@ The project is being implemented incrementally, starting with the Event Ingestio
 
 Each feature will include appropriate validation, testing, documentation, and operational considerations.
 
+The Incident Processing Worker orchestration is implemented but intentionally not activated as a hosted service. It will remain disabled until a SQL-backed
+`IIncidentProcessor` is available; no production incident processor or message handler is registered yet.
+
 ## Project Status
 
 **In development — repository initialization.**

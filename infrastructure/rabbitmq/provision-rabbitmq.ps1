@@ -1,3 +1,9 @@
+[CmdletBinding()]
+param (
+    [Parameter()]
+    [string]$OutputPath
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -8,7 +14,54 @@ $envFile = Join-Path $repositoryRoot ".env"
 
 $templateFile = Join-Path $PSScriptRoot "definitions.json"
 
-$outputFile = Join-Path $PSScriptRoot "definitions.local.json"
+$defaultOutputFile = Join-Path $PSScriptRoot "definitions.local.json"
+
+if ($PSBoundParameters.ContainsKey("OutputPath")) {
+    if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+        throw "OutputPath must not be empty."
+    }
+
+    try {
+        $outputFile = [System.IO.Path]::GetFullPath($OutputPath)
+    }
+    catch [System.ArgumentException] {
+        throw "OutputPath is invalid."
+    }
+    catch [System.NotSupportedException] {
+        throw "OutputPath is invalid."
+    }
+    catch [System.IO.PathTooLongException] {
+        throw "OutputPath is invalid."
+    }
+}
+else {
+    $outputFile = [System.IO.Path]::GetFullPath($defaultOutputFile)
+}
+
+$templateFullPath = [System.IO.Path]::GetFullPath($templateFile)
+$envFullPath = [System.IO.Path]::GetFullPath($envFile)
+
+if ($outputFile.Equals(
+        $templateFullPath,
+        [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "OutputPath cannot overwrite the version-controlled definitions template."
+}
+
+if ($outputFile.Equals(
+        $envFullPath,
+        [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "OutputPath cannot overwrite the .env input file."
+}
+
+$outputDirectory = [System.IO.Path]::GetDirectoryName($outputFile)
+if ([string]::IsNullOrWhiteSpace($outputDirectory) -or
+    -not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
+    throw "OutputPath directory does not exist."
+}
+
+if (Test-Path -LiteralPath $outputFile -PathType Container) {
+    throw "OutputPath must identify a file, not a directory."
+}
 
 # Validate required input files
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
@@ -52,7 +105,9 @@ $requiredKeys = @(
     "RABBITMQ_ADMIN_USER",
     "RABBITMQ_ADMIN_PASSWORD",
     "RABBITMQ_PUBLISHER_USER",
-    "RABBITMQ_PUBLISHER_PASSWORD"
+    "RABBITMQ_PUBLISHER_PASSWORD",
+    "RABBITMQ_CONSUMER_USER",
+    "RABBITMQ_CONSUMER_PASSWORD"
 )
 
 # Validate required configuration
@@ -63,15 +118,31 @@ foreach ($key in $requiredKeys) {
     }
 }
 
-# Ensure separate service identities
-if ($settings["RABBITMQ_ADMIN_USER"] -eq
-    $settings["RABBITMQ_PUBLISHER_USER"]) {
-    throw "Administrator and publisher must use separate identities."
+# Ensure pairwise unique service identities. PowerShell's -eq comparison is
+# case-insensitive, preserving the existing provisioning validation policy.
+$userNames = @(
+    $settings["RABBITMQ_ADMIN_USER"],
+    $settings["RABBITMQ_PUBLISHER_USER"],
+    $settings["RABBITMQ_CONSUMER_USER"]
+)
+
+if (($userNames[0] -eq $userNames[1]) -or
+    ($userNames[0] -eq $userNames[2]) -or
+    ($userNames[1] -eq $userNames[2])) {
+    throw "RabbitMQ users must use separate identities."
 }
 
-if ($settings["RABBITMQ_ADMIN_PASSWORD"] -ceq
-    $settings["RABBITMQ_PUBLISHER_PASSWORD"]) {
-    throw "Administrator and publisher must use different passwords."
+# Passwords are case-sensitive, so retain the existing -ceq semantics.
+$passwords = @(
+    $settings["RABBITMQ_ADMIN_PASSWORD"],
+    $settings["RABBITMQ_PUBLISHER_PASSWORD"],
+    $settings["RABBITMQ_CONSUMER_PASSWORD"]
+)
+
+if (($passwords[0] -ceq $passwords[1]) -or
+    ($passwords[0] -ceq $passwords[2]) -or
+    ($passwords[1] -ceq $passwords[2])) {
+    throw "RabbitMQ users must use different passwords."
 }
 
 Write-Information "RabbitMQ configuration validated successfully." -InformationAction Continue
@@ -128,9 +199,13 @@ $adminPasswordHash = Get-RabbitMqPasswordHash `
 $publisherPasswordHash = Get-RabbitMqPasswordHash `
     -Password $settings["RABBITMQ_PUBLISHER_PASSWORD"]
 
+$consumerPasswordHash = Get-RabbitMqPasswordHash `
+    -Password $settings["RABBITMQ_CONSUMER_PASSWORD"]
+
 # Validate expected RabbitMQ hash format
 if ($adminPasswordHash.Length -ne 48 -or
-    $publisherPasswordHash.Length -ne 48) {
+    $publisherPasswordHash.Length -ne 48 -or
+    $consumerPasswordHash.Length -ne 48) {
     throw "Invalid RabbitMQ password hash format."
 }
 
@@ -154,6 +229,12 @@ $users = @(
         password_hash = $publisherPasswordHash
         hashing_algorithm = "rabbit_password_hashing_sha256"
         tags = @()
+    },
+    @{
+        name = $settings["RABBITMQ_CONSUMER_USER"]
+        password_hash = $consumerPasswordHash
+        hashing_algorithm = "rabbit_password_hashing_sha256"
+        tags = @()
     }
 )
 
@@ -172,6 +253,13 @@ $permissions = @(
         configure = "^$"
         write = '^incidents\.exchange$'
         read = "^$"
+    },
+    @{
+        user = $settings["RABBITMQ_CONSUMER_USER"]
+        vhost = "/"
+        configure = "^$"
+        write = "^$"
+        read = '^incidents\.queue$'
     }
 )
 

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using EventIngestion.Api.Configuration;
-using EventIngestion.Api.Contracts;
+using CloudIncidentManagement.Contracts.Events;
 using EventIngestion.Api.Messaging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
