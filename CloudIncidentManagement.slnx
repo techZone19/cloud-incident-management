@@ -1,11 +1,18 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/CloudIncidentManagement.Contracts/CloudIncidentManagement.Contracts.csproj" />
+  </Folder>
   <Folder Name="/src/Services/" />
   <Folder Name="/src/Services/EventIngestion/">
     <Project Path="src/Services/EventIngestion/EventIngestion.Api/EventIngestion.Api.csproj" />
   </Folder>
+  <Folder Name="/src/Services/IncidentProcessing/">
+    <Project Path="src/Services/IncidentProcessing/IncidentProcessing.Worker/IncidentProcessing.Worker.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/EventIngestion.RabbitMq.IntegrationTests/EventIngestion.RabbitMq.IntegrationTests.csproj" />
     <Project Path="tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj" />
+    <Project Path="tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj" />
   </Folder>
 </Solution>

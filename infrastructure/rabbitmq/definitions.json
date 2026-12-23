@@ -14,6 +14,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "incidents.dlx",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -23,7 +32,16 @@
       "durable": true,
       "auto_delete": false,
       "arguments": {
-        "x-queue-type": "classic"
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "incidents.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
       }
     }
   ],
@@ -35,6 +53,29 @@
       "destination_type": "queue",
       "routing_key": "incident.created",
       "arguments": {}
+    },
+    {
+      "source": "incidents.dlx",
+      "vhost": "/",
+      "destination": "incidents.dlq",
+      "destination_type": "queue",
+      "routing_key": "incident.failed",
+      "arguments": {}
+    }
+  ],
+  "policies": [
+    {
+      "vhost": "/",
+      "name": "incidents-dead-letter-policy",
+      "pattern": "^incidents\\.queue$",
+      "apply-to": "queues",
+      "priority": 0,
+      "definition": {
+        "dead-letter-exchange": "incidents.dlx",
+        "dead-letter-routing-key": "incident.failed",
+        "dead-letter-strategy": "at-least-once",
+        "overflow": "reject-publish"
+      }
     }
   ]
 }

@@ -5,13 +5,13 @@ services:
     hostname: rabbitmq
 
     ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${RABBITMQ_HOST_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_HOST_MANAGEMENT_PORT:-15672}:15672"
 
     volumes:
       - ./infrastructure/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-      - ./infrastructure/rabbitmq/definitions.local.json:/etc/rabbitmq/definitions.json:ro
-      - rabbitmq-data:/var/lib/rabbitmq
+      - "${RABBITMQ_DEFINITIONS_FILE:-./infrastructure/rabbitmq/definitions.local.json}:/etc/rabbitmq/definitions.json:ro"
+      - rabbitmq-quorum-data:/var/lib/rabbitmq
 
     restart: unless-stopped
 
@@ -23,4 +23,4 @@ services:
       start_period: 30s
 
 volumes:
-  rabbitmq-data:
+  rabbitmq-quorum-data:

@@ -12,6 +12,8 @@ Describe "RabbitMQ provisioning" {
             "RABBITMQ_ADMIN_PASSWORD=synthetic-admin-123"
             "RABBITMQ_PUBLISHER_USER=test_publisher"
             "RABBITMQ_PUBLISHER_PASSWORD=synthetic-publisher-456"
+            "RABBITMQ_CONSUMER_USER=incident_consumer"
+            "RABBITMQ_CONSUMER_PASSWORD=synthetic-consumer-789"
         )
     }
 
@@ -43,6 +45,9 @@ Describe "RabbitMQ provisioning" {
         $outputPath = Join-Path `
             $testDirectory "definitions.local.json"
 
+        $alternateOutputPath = Join-Path `
+            $testDirectory "definitions.quorum.local.json"
+
         $envPath = Join-Path $testRepository ".env"
 
         Set-Content -LiteralPath $envPath `
@@ -68,6 +73,39 @@ Describe "RabbitMQ provisioning" {
                 Should -Throw "*definitions template was not found*"
         }
 
+        It "Rejects an output path that overwrites the definitions template" {
+            $originalTemplate = Get-Content `
+                -LiteralPath $templatePath -Raw
+
+            { & $scriptPath -OutputPath $templatePath } |
+                Should -Throw "*cannot overwrite the version-controlled definitions template*"
+
+            (Get-Content -LiteralPath $templatePath -Raw) |
+                Should -BeExactly $originalTemplate
+        }
+
+        It "Rejects an output path that overwrites the environment file" {
+            $originalEnvironment = Get-Content `
+                -LiteralPath $envPath -Raw
+
+            { & $scriptPath -OutputPath $envPath } |
+                Should -Throw "*cannot overwrite the .env input file*"
+
+            (Get-Content -LiteralPath $envPath -Raw) |
+                Should -BeExactly $originalEnvironment
+        }
+
+        It "Rejects an empty or invalid output path" {
+            { & $scriptPath -OutputPath "" } |
+                Should -Throw "*OutputPath must not be empty*"
+
+            $missingDirectoryPath = Join-Path `
+                $testDirectory "missing/definitions.json"
+
+            { & $scriptPath -OutputPath $missingDirectoryPath } |
+                Should -Throw "*OutputPath directory does not exist*"
+        }
+
         It "Rejects malformed configuration entries" {
             Add-Content -LiteralPath $envPath `
                 -Value "INVALID_ENTRY"
@@ -89,6 +127,8 @@ Describe "RabbitMQ provisioning" {
             @{ Key = "RABBITMQ_ADMIN_PASSWORD" }
             @{ Key = "RABBITMQ_PUBLISHER_USER" }
             @{ Key = "RABBITMQ_PUBLISHER_PASSWORD" }
+            @{ Key = "RABBITMQ_CONSUMER_USER" }
+            @{ Key = "RABBITMQ_CONSUMER_PASSWORD" }
         ) {
             $configuration = $validConfiguration |
                 Where-Object {
@@ -102,22 +142,34 @@ Describe "RabbitMQ provisioning" {
                 Should -Throw "*Missing required configuration: $Key*"
         }
 
-        It "Rejects empty configuration values" {
+        It "Rejects empty configuration values: <Key>" -ForEach @(
+            @{ Key = "RABBITMQ_ADMIN_USER" }
+            @{ Key = "RABBITMQ_ADMIN_PASSWORD" }
+            @{ Key = "RABBITMQ_PUBLISHER_USER" }
+            @{ Key = "RABBITMQ_PUBLISHER_PASSWORD" }
+            @{ Key = "RABBITMQ_CONSUMER_USER" }
+            @{ Key = "RABBITMQ_CONSUMER_PASSWORD" }
+        ) {
             $configuration = $validConfiguration -replace `
-                "^RABBITMQ_ADMIN_PASSWORD=.*$", `
-                "RABBITMQ_ADMIN_PASSWORD="
+                "^$Key=.*$", `
+                "$Key="
 
             Set-Content -LiteralPath $envPath `
                 -Value $configuration
 
             { & $scriptPath } |
-                Should -Throw "*Missing required configuration: RABBITMQ_ADMIN_PASSWORD*"
+                Should -Throw "*Missing required configuration: $Key*"
         }
 
-        It "Rejects identical service identities" {
+        It "Rejects duplicate usernames: <Key>" -ForEach @(
+            @{ Key = "RABBITMQ_PUBLISHER_USER"; Value = "test_admin" }
+            @{ Key = "RABBITMQ_CONSUMER_USER"; Value = "test_admin" }
+            @{ Key = "RABBITMQ_CONSUMER_USER"; Value = "test_publisher" }
+            @{ Key = "RABBITMQ_CONSUMER_USER"; Value = "TEST_ADMIN" }
+        ) {
             $configuration = $validConfiguration -replace `
-                "^RABBITMQ_PUBLISHER_USER=.*$", `
-                "RABBITMQ_PUBLISHER_USER=test_admin"
+                "^$Key=.*$", `
+                "$Key=$Value"
 
             Set-Content -LiteralPath $envPath `
                 -Value $configuration
@@ -126,10 +178,14 @@ Describe "RabbitMQ provisioning" {
                 Should -Throw "*must use separate identities*"
         }
 
-        It "Rejects identical passwords" {
+        It "Rejects duplicate passwords: <Key>" -ForEach @(
+            @{ Key = "RABBITMQ_PUBLISHER_PASSWORD"; Value = "synthetic-admin-123" }
+            @{ Key = "RABBITMQ_CONSUMER_PASSWORD"; Value = "synthetic-admin-123" }
+            @{ Key = "RABBITMQ_CONSUMER_PASSWORD"; Value = "synthetic-publisher-456" }
+        ) {
             $configuration = $validConfiguration -replace `
-                "^RABBITMQ_PUBLISHER_PASSWORD=.*$", `
-                "RABBITMQ_PUBLISHER_PASSWORD=synthetic-admin-123"
+                "^$Key=.*$", `
+                "$Key=$Value"
 
             Set-Content -LiteralPath $envPath `
                 -Value $configuration
@@ -137,11 +193,54 @@ Describe "RabbitMQ provisioning" {
             { & $scriptPath } |
                 Should -Throw "*must use different passwords*"
         }
+
+        It "Treats passwords with different casing as unique" {
+            $configuration = $validConfiguration -replace `
+                "^RABBITMQ_PUBLISHER_PASSWORD=.*$", `
+                "RABBITMQ_PUBLISHER_PASSWORD=SYNTHETIC-ADMIN-123"
+
+            Set-Content -LiteralPath $envPath `
+                -Value $configuration
+
+            & $scriptPath
+
+            Test-Path -LiteralPath $outputPath |
+                Should -BeTrue
+        }
     }
 
     Context "Definitions generation" {
 
-        It "Generates valid JSON with two users" {
+        It "Uses the existing default output path when no output path is supplied" {
+            & $scriptPath
+
+            Test-Path -LiteralPath $outputPath |
+                Should -BeTrue
+            Test-Path -LiteralPath $alternateOutputPath |
+                Should -BeFalse
+        }
+
+        It "Generates to an alternate output without replacing the default output" {
+            $defaultContents = '{"existing":"default output"}'
+            [System.IO.File]::WriteAllText(
+                $outputPath,
+                $defaultContents)
+
+            & $scriptPath -OutputPath $alternateOutputPath
+
+            Test-Path -LiteralPath $alternateOutputPath |
+                Should -BeTrue
+            (Get-Content -LiteralPath $outputPath -Raw) |
+                Should -BeExactly $defaultContents
+
+            $definitions = Get-Content `
+                -LiteralPath $alternateOutputPath -Raw |
+                ConvertFrom-Json
+            $definitions.users.Count | Should -Be 3
+            $definitions.permissions.Count | Should -Be 3
+        }
+
+        It "Generates valid JSON with three users" {
             & $scriptPath
 
             Test-Path -LiteralPath $outputPath |
@@ -151,8 +250,8 @@ Describe "RabbitMQ provisioning" {
                 -LiteralPath $outputPath -Raw |
                 ConvertFrom-Json
 
-            $definitions.users.Count | Should -Be 2
-            $definitions.permissions.Count | Should -Be 2
+            $definitions.users.Count | Should -Be 3
+            $definitions.permissions.Count | Should -Be 3
         }
 
         It "Accepts comments and empty lines" {
@@ -207,6 +306,27 @@ Describe "RabbitMQ provisioning" {
             $permission.write | Should -Be '^incidents\.exchange$'
         }
 
+        It "Restricts consumer permissions to reading the incidents queue" {
+            & $scriptPath
+
+            $definitions = Get-Content `
+                -LiteralPath $outputPath -Raw |
+                ConvertFrom-Json
+
+            $consumer = $definitions.users |
+                Where-Object { $_.name -eq "incident_consumer" }
+
+            $permission = $definitions.permissions |
+                Where-Object { $_.user -eq "incident_consumer" }
+
+            $consumer.tags.Count | Should -Be 0
+
+            $permission.vhost | Should -Be "/"
+            $permission.configure | Should -Be '^$'
+            $permission.write | Should -Be '^$'
+            $permission.read | Should -Be '^incidents\.queue$'
+        }
+
         It "Preserves the version-controlled topology" {
             $template = Get-Content `
                 -LiteralPath $templatePath -Raw |
@@ -219,7 +339,7 @@ Describe "RabbitMQ provisioning" {
                 ConvertFrom-Json
 
             foreach ($property in @(
-                "vhosts", "exchanges", "queues", "bindings"
+                "vhosts", "exchanges", "queues", "bindings", "policies"
             )) {
                 $actual = ConvertTo-Json `
                     -InputObject $definitions.$property `
@@ -232,48 +352,115 @@ Describe "RabbitMQ provisioning" {
                 $actual | Should -BeExactly $expected
             }
         }
-    }
 
-    Context "Password security" {
-
-        It "Generates a valid salted SHA-256 password hash" {
+        It "Generates the configured dead-letter topology and policy" {
             & $scriptPath
 
             $definitions = Get-Content `
                 -LiteralPath $outputPath -Raw |
                 ConvertFrom-Json
 
-            $admin = $definitions.users |
-                Where-Object { $_.name -eq "test_admin" }
+            $deadLetterExchange = $definitions.exchanges |
+                Where-Object { $_.name -eq "incidents.dlx" }
 
-            $admin.hashing_algorithm |
-                Should -Be "rabbit_password_hashing_sha256"
+            $deadLetterQueue = $definitions.queues |
+                Where-Object { $_.name -eq "incidents.dlq" }
 
-            $admin.password_hash.Length |
-                Should -Be 48
+            $mainQueue = $definitions.queues |
+                Where-Object { $_.name -eq "incidents.queue" }
 
-            $decoded = [Convert]::FromBase64String(
-                $admin.password_hash
-            )
+            $deadLetterBinding = $definitions.bindings |
+                Where-Object {
+                    $_.source -eq "incidents.dlx" -and
+                    $_.destination -eq "incidents.dlq"
+                }
 
-            $decoded.Length | Should -Be 36
+            $policy = $definitions.policies |
+                Where-Object {
+                    $_.name -eq "incidents-dead-letter-policy"
+                }
 
-            $salt = [byte[]]($decoded[0..3])
+            $deadLetterExchange.vhost | Should -Be "/"
+            $deadLetterExchange.type | Should -Be "direct"
+            $deadLetterExchange.durable | Should -BeTrue
+            $deadLetterExchange.auto_delete | Should -BeFalse
 
-            $passwordBytes = [Text.Encoding]::UTF8.GetBytes(
-                "synthetic-admin-123"
-            )
+            $deadLetterQueue.vhost | Should -Be "/"
+            $deadLetterQueue.durable | Should -BeTrue
+            $deadLetterQueue.auto_delete | Should -BeFalse
+            $deadLetterQueue.arguments."x-queue-type" | Should -Be "quorum"
 
-            $expectedHash = [Security.Cryptography.SHA256]::HashData(
-                [byte[]]($salt + $passwordBytes)
-            )
+            $mainQueue.vhost | Should -Be "/"
+            $mainQueue.durable | Should -BeTrue
+            $mainQueue.auto_delete | Should -BeFalse
+            $mainQueue.arguments."x-queue-type" | Should -Be "quorum"
 
-            $expected = [Convert]::ToBase64String(
-                [byte[]]($salt + $expectedHash)
-            )
+            $deadLetterBinding.vhost | Should -Be "/"
+            $deadLetterBinding.destination_type | Should -Be "queue"
+            $deadLetterBinding.routing_key | Should -Be "incident.failed"
 
-            $admin.password_hash |
-                Should -BeExactly $expected
+            $policy.vhost | Should -Be "/"
+            $policy.pattern | Should -Be '^incidents\.queue$'
+            $policy."apply-to" | Should -Be "queues"
+            $policy.priority | Should -Be 0
+            $policy.definition."dead-letter-exchange" |
+                Should -Be "incidents.dlx"
+            $policy.definition."dead-letter-routing-key" |
+                Should -Be "incident.failed"
+            $policy.definition."dead-letter-strategy" |
+                Should -Be "at-least-once"
+            $policy.definition.overflow |
+                Should -Be "reject-publish"
+            @($policy.definition.PSObject.Properties.Name).Count |
+                Should -Be 4
+        }
+    }
+
+    Context "Password security" {
+
+        It "Generates valid salted SHA-256 password hashes for all users" {
+            & $scriptPath
+
+            $definitions = Get-Content `
+                -LiteralPath $outputPath -Raw |
+                ConvertFrom-Json
+
+            $passwordByUser = @{
+                test_admin = "synthetic-admin-123"
+                test_publisher = "synthetic-publisher-456"
+                incident_consumer = "synthetic-consumer-789"
+            }
+
+            foreach ($user in $definitions.users) {
+                $hashIsValid = $false
+
+                if ($user.hashing_algorithm -eq
+                    "rabbit_password_hashing_sha256" -and
+                    $user.password_hash.Length -eq 48) {
+                    $decoded = [Convert]::FromBase64String(
+                        $user.password_hash
+                    )
+
+                    if ($decoded.Length -eq 36) {
+                        $salt = [byte[]]($decoded[0..3])
+                        $passwordBytes = [Text.Encoding]::UTF8.GetBytes(
+                            $passwordByUser[$user.name]
+                        )
+
+                        $expectedHash = [Security.Cryptography.SHA256]::HashData(
+                            [byte[]]($salt + $passwordBytes)
+                        )
+
+                        $expected = [Convert]::ToBase64String(
+                            [byte[]]($salt + $expectedHash)
+                        )
+
+                        $hashIsValid = $user.password_hash -ceq $expected
+                    }
+                }
+
+                $hashIsValid | Should -BeTrue
+            }
         }
 
         It "Generates different salted hashes on repeated executions" {
@@ -289,14 +476,13 @@ Describe "RabbitMQ provisioning" {
                 -LiteralPath $outputPath -Raw |
                 ConvertFrom-Json
 
-            $firstAdmin = $first.users |
-                Where-Object { $_.name -eq "test_admin" }
+            foreach ($firstUser in $first.users) {
+                $secondUser = $second.users |
+                    Where-Object { $_.name -eq $firstUser.name }
 
-            $secondAdmin = $second.users |
-                Where-Object { $_.name -eq "test_admin" }
-
-            $firstAdmin.password_hash |
-                Should -Not -BeExactly $secondAdmin.password_hash
+                ($firstUser.password_hash -cne $secondUser.password_hash) |
+                    Should -BeTrue
+            }
         }
 
         It "Does not store plaintext passwords in generated definitions" {
@@ -305,11 +491,20 @@ Describe "RabbitMQ provisioning" {
             $content = Get-Content `
                 -LiteralPath $outputPath -Raw
 
-            $content |
-                Should -Not -Match "synthetic-admin-123"
+            $passwordByUser = @(
+                "synthetic-admin-123",
+                "synthetic-publisher-456",
+                "synthetic-consumer-789"
+            )
+            $containsPlaintextPassword = $false
 
-            $content |
-                Should -Not -Match "synthetic-publisher-456"
+            foreach ($password in $passwordByUser) {
+                if ($content.Contains($password)) {
+                    $containsPlaintextPassword = $true
+                }
+            }
+
+            $containsPlaintextPassword | Should -BeFalse
         }
     }
 }

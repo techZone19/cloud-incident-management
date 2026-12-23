@@ -1,6 +1,6 @@
 using System;
 
-namespace EventIngestion.Api.Contracts;
+namespace CloudIncidentManagement.Contracts.Events;
 
 public sealed record IncidentCreatedEvent(
     Guid EventId,

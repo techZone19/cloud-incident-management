@@ -4,6 +4,10 @@ namespace EventIngestion.Api.Services;
 
 public interface IEventIngestionService
 {
- Guid ReceiveEvent(string source, string severity, string message);
+    Task<Guid> ReceiveEventAsync(
+          string source,
+          string severity,
+          string message,
+          CancellationToken cancellationToken = default);
 
 }
