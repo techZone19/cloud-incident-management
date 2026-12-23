@@ -60,5 +60,8 @@ jobs:
           dotnet test tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          dotnet test tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           dotnet sonarscanner end /d:sonar.token="$env:SONAR_TOKEN"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
