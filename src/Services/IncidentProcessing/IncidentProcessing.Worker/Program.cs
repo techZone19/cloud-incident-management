@@ -1,11 +1,24 @@
 using IncidentProcessing.Worker;
 using IncidentProcessing.Worker.Configuration;
 using IncidentProcessing.Worker.Messaging;
+using IncidentProcessing.Worker.Persistence;
 using IncidentProcessing.Worker.Processing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
 var builder = Host.CreateApplicationBuilder(args);
+
+var incidentConnectionString =
+    builder.Configuration.GetConnectionString("IncidentDatabase");
+if (string.IsNullOrWhiteSpace(incidentConnectionString))
+{
+    throw new InvalidOperationException(
+        "Connection string 'IncidentDatabase' is required.");
+}
+
+builder.Services.AddDbContextFactory<IncidentDbContext>(
+    options => options.UseSqlServer(incidentConnectionString));
 
 builder.Services.AddOptions<RabbitMqOptions>()
     .BindConfiguration(RabbitMqOptions.SectionName)
@@ -88,7 +101,12 @@ builder.Services.AddSingleton<RabbitMqConsumer>();
 builder.Services.AddSingleton<RabbitMqConsumerSupervisor>();
 builder.Services.AddSingleton<IncidentProcessingRetryPolicy>();
 
-// Do not activate Worker as a hosted service until a SQL-backed IIncidentProcessor is available.
+// SQL incident processing
+builder.Services.AddScoped<IIncidentProcessor, SqlIncidentProcessor>();
+builder.Services.AddScoped<IncidentMessageHandler>();
+
+// Activate RabbitMQ message processing
+builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
 host.Run();

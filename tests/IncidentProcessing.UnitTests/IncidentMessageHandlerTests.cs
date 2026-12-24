@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using CloudIncidentManagement.Contracts.Events;
+using IncidentProcessing.Worker.Configuration;
 using IncidentProcessing.Worker.Messaging;
 using IncidentProcessing.Worker.Processing;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -128,6 +129,51 @@ public class IncidentMessageHandlerTests
                 false,
                 CancellationToken.None),
             Times.Once);
+        channel.Verify(
+            mock => mock.BasicAckAsync(
+                It.IsAny<ulong>(),
+                It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenPermanentProcessingFailure_NacksWithoutRequeue()
+    {
+        var channel = CreateChannelMock();
+        var processor = CreateProcessorMock();
+        var attempts = 0;
+
+        processor
+            .Setup(service => service.ProcessAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((IncidentCreatedEvent _, CancellationToken _) =>
+            {
+                attempts++;
+
+                throw new PermanentIncidentProcessingException(
+                    "Permanent database failure.");
+            });
+
+        var delivery = CreateDelivery(Serialize(CreateIncidentEvent()));
+        var handler = CreateHandler(processor);
+
+        await handler.HandleAsync(
+            channel.Object,
+            delivery,
+            CancellationToken.None);
+
+        Assert.Equal(1, attempts);
+
+        channel.Verify(
+            mock => mock.BasicNackAsync(
+                delivery.DeliveryTag,
+                false,
+                false,
+                CancellationToken.None),
+            Times.Once);
+
         channel.Verify(
             mock => mock.BasicAckAsync(
                 It.IsAny<ulong>(),

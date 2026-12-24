@@ -1,4 +1,4 @@
-namespace IncidentProcessing.Worker.Processing;
+namespace IncidentProcessing.Worker.Configuration;
 
 public sealed class ProcessingRetryOptions
 {
