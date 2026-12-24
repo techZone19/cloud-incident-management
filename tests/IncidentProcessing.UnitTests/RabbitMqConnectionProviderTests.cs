@@ -284,10 +284,14 @@ public class RabbitMqConnectionProviderTests
                 It.IsAny<CancellationToken>()))
             .Returns(async (CancellationToken token) =>
             {
+                var pendingCreation = Task.Delay(
+                    Timeout.InfiniteTimeSpan, token);
+
                 using var registration = token.Register(
                     () => throw callbackFailure);
+
                 creationStarted.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                await pendingCreation;
                 return connection.Object;
             });
 
