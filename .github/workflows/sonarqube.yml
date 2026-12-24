@@ -1,3 +1,4 @@
+
 name: SonarQube
 
 on:
@@ -10,11 +11,27 @@ on:
 jobs:
   build:
     name: Build and analyze
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     permissions:
       contents: read
       id-token: write
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: "CiOnly_SqlServer_2026!"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'CiOnly_SqlServer_2026!' -C -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+          --health-start-period 60s
 
     steps:
       - name: Checkout repository
@@ -25,20 +42,32 @@ jobs:
       - name: Set up .NET 11
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '11.0.x'
+          dotnet-version: "11.0.x"
 
       - name: Set up JDK 21
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           java-version: 21
-          distribution: 'zulu'
+          distribution: zulu
 
       - name: Install SonarScanner for .NET
-        run: dotnet tool install --global dotnet-sonarscanner
+        shell: bash
+        run: |
+          dotnet tool install --global dotnet-sonarscanner
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Authenticate with SonarQube Cloud
         uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
         id: auth
+
+      - name: Configure SQL integration test connection
+        shell: pwsh
+        run: |
+          $connectionString = "Server=127.0.0.1,1433;Database=CloudIncidentManagement_IntegrationTests;User Id=sa;Password=CiOnly_SqlServer_2026!;Encrypt=True;TrustServerCertificate=True"
+
+          dotnet user-secrets set "ConnectionStrings:IncidentDatabase" $connectionString --project ./tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj
+
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build, test and analyze
         shell: pwsh
@@ -50,18 +79,30 @@ jobs:
             /o:"techzone19" `
             /d:sonar.token="$env:SONAR_TOKEN" `
             /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" `
-            /d:sonar.coverage.exclusions="infrastructure/rabbitmq/provision-rabbitmq.ps1"
+            /d:sonar.coverage.exclusions="**/Persistence/Migrations/**,**/Program.cs,infrastructure/**/*.ps1"
 
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          dotnet build CloudIncidentManagement.slnx --configuration Release
+          dotnet build ./CloudIncidentManagement.slnx --configuration Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          dotnet test tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testProjects = @(
+            "./tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj",
+            "./tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj",
+            "./tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj",
+            "./tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj"
+          )
 
-          dotnet test tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage;Format=opencover"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($project in $testProjects) {
+            Write-Host "Running coverage tests: $project"
+
+            dotnet test $project `
+              --configuration Release `
+              --no-build `
+              --collect:"XPlat Code Coverage;Format=opencover"
+
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
           dotnet sonarscanner end /d:sonar.token="$env:SONAR_TOKEN"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
