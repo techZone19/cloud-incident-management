@@ -43,6 +43,15 @@ flowchart LR
     Query -->|Read incidents| SQL
     Client -->|Query incidents| Query
 ```
+## Architecture Decision Records
+
+The following records document key architectural decisions and their trade-offs:
+
+- [ADR-001: Event-Driven Architecture with RabbitMQ](docs/adr/0001-event-driven-architecture.md)
+- [ADR-002: CQRS-Style Read/Write Separation](docs/adr/0002-cqrs-style-read-write-separation.md)
+- [ADR-003: EF Core Without a Generic Repository](docs/adr/0003-ef-core-without-generic-repository.md)
+- [ADR-004: Message Reliability and Failure Handling](docs/adr/0004-message-reliability-and-failure-handling.md)
+- [ADR-005: Security and Secrets Management](docs/adr/0005-security-and-secrets-management.md)
 
 ### Implemented Components
 
