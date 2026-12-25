@@ -17,7 +17,4 @@ public sealed class RabbitMqOptions
     public string QueueName { get; set; } = string.Empty;
 
     public ushort PrefetchCount { get; set; } = 10;
-
-    public TimeSpan ProcessingDrainTimeout { get; set; } =
-        TimeSpan.FromSeconds(10);
 }

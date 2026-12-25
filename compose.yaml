@@ -1,5 +1,32 @@
 
 services:
+  servicebus-emulator:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+    container_name: servicebus-emulator
+    pull_policy: always
+
+    profiles:
+      - azure-service-bus
+
+    ports:
+      - "127.0.0.2:${SERVICEBUS_EMULATOR_HOST_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${SERVICEBUS_EMULATOR_HOST_HTTP_PORT:-5300}:5300"
+
+    volumes:
+      - ./infrastructure/servicebus/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+
+    environment:
+      ACCEPT_EULA: "${SERVICEBUS_EMULATOR_ACCEPT_EULA:-N}"
+      SQL_SERVER: "sqlserver:1433"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in your environment or .env}"
+      SQL_WAIT_INTERVAL: "15"
+      EMULATOR_HTTP_PORT: "5300"
+
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+    restart: unless-stopped
   rabbitmq:
     image: rabbitmq:4-management
     hostname: rabbitmq
