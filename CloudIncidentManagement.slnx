@@ -2,6 +2,7 @@
   <Folder Name="/src/" />
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/CloudIncidentManagement.Contracts/CloudIncidentManagement.Contracts.csproj" />
+    <Project Path="src/BuildingBlocks/CloudIncidentManagement.Messaging/CloudIncidentManagement.Messaging.csproj" />
   </Folder>
   <Folder Name="/src/Services/" />
   <Folder Name="/src/Services/EventIngestion/">
@@ -19,5 +20,6 @@
     <Project Path="tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj" />
     <Project Path="tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj" />
     <Project Path="tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj" />
+    <Project Path="tests/Messaging.Transport.IntegrationTests/Messaging.Transport.IntegrationTests.csproj" />
   </Folder>
 </Solution>

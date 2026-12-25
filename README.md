@@ -1,10 +1,10 @@
 # Cloud Incident Management
 
-An event-driven cloud incident management platform built with **.NET 11, C#, RabbitMQ, and SQL Server**.
+An event-driven cloud incident management platform built with **.NET 11, C#, MassTransit, RabbitMQ, Azure Service Bus, and SQL Server**.
 
-The project demonstrates enterprise-oriented software engineering practices, including asynchronous event processing, reliable messaging, data persistence, CQRS-style separation, automated testing, and DevOps automation.
+The project demonstrates enterprise-oriented software engineering practices, including asynchronous event processing, reliable messaging, data persistence, CQRS-style separation, automated testing, security, and DevOps automation.
 
-The longer-term goal is to extend the platform with Azure cloud services, observability, and AI-assisted incident analysis.
+The longer-term goal is to extend the platform with Azure cloud deployment, observability, and AI-assisted incident analysis.
 
 ## Project Overview
 
@@ -13,10 +13,12 @@ Cloud Incident Management receives operational events from applications and serv
 The solution is being developed incrementally, with an emphasis on practical enterprise architecture and operational concerns:
 
 - Event-driven architecture and asynchronous communication
+- Multi-transport messaging using MassTransit
+- RabbitMQ and Azure Service Bus integration
 - Service separation and independent deployment
 - Reliable message processing and failure handling
 - Idempotent event processing
-- CQRS-style separation of write and read responsibilities
+- CQRS-style separation of read and write responsibilities
 - Secure configuration and least-privilege access
 - Automated unit and integration testing
 - Containerization and CI/CD practices
@@ -29,48 +31,65 @@ The implemented end-to-end workflow is:
 flowchart LR
     Client[Client / Application]
     Ingestion[Event Ingestion API]
+    MT[MassTransit]
     RabbitMQ[RabbitMQ]
+    ASB[Azure Service Bus]
     Worker[Incident Processing Worker]
     SQL[(SQL Server)]
     Query[Incident Query API]
-    DLQ[Dead Letter Queue]
 
     Client -->|Submit event| Ingestion
-    Ingestion -->|Publish event| RabbitMQ
+    Ingestion -->|IPublishEndpoint| MT
+    MT -->|RabbitMQ transport| RabbitMQ
+    MT -->|Azure Service Bus transport| ASB
     RabbitMQ -->|incidents.queue| Worker
-    RabbitMQ -->|Rejected messages| DLQ
+    ASB -->|Topic / Subscription| Worker
     Worker -->|Persist incident| SQL
     Query -->|Read incidents| SQL
     Client -->|Query incidents| Query
 ```
+
+RabbitMQ and Azure Service Bus are supported transports. The configured transport is used for a given application run or deployment.
+
+MassTransit provides a consistent messaging programming model while keeping broker-specific configuration in the infrastructure layer.
+
+Failed messages are handled through MassTransit's transport-specific error handling. See ADR-004 for the reliability and failure-handling decisions.
+
 ## Architecture Decision Records
 
 The following records document key architectural decisions and their trade-offs:
 
-- [ADR-001: Event-Driven Architecture with RabbitMQ](docs/adr/0001-event-driven-architecture.md)
+- [ADR-001: Event-Driven Architecture for Incident Processing](docs/adr/0001-event-driven-architecture.md)
 - [ADR-002: CQRS-Style Read/Write Separation](docs/adr/0002-cqrs-style-read-write-separation.md)
 - [ADR-003: EF Core Without a Generic Repository](docs/adr/0003-ef-core-without-generic-repository.md)
 - [ADR-004: Message Reliability and Failure Handling](docs/adr/0004-message-reliability-and-failure-handling.md)
 - [ADR-005: Security and Secrets Management](docs/adr/0005-security-and-secrets-management.md)
+- [ADR-006: Adopt MassTransit for Multi-Transport Messaging](docs/adr/0006-masstransit-messaging.md)
+
+*The ADR-006 link assumes the file is saved using this filename.*
 
 ### Implemented Components
 
 | Component | Responsibility | Status |
 |---|---|---|
-| Event Ingestion API | Receives operational events and publishes them to RabbitMQ | Implemented |
-| RabbitMQ | Provides asynchronous messaging, queues, and dead-letter handling | Implemented |
+| Event Ingestion API | Receives operational events and publishes them through MassTransit | Implemented |
+| MassTransit | Provides the messaging abstraction and consumer integration | Implemented |
+| RabbitMQ | Provides asynchronous messaging and queue-based delivery | Implemented and integration-tested |
+| Azure Service Bus | Provides topic/subscription-based messaging | Implemented and emulator-tested |
 | Incident Processing Worker | Consumes events, validates messages, handles failures, and persists incidents | Implemented |
 | SQL Server | Stores persisted incident information | Implemented |
 | Incident Query API | Provides read-only, paginated, and filtered incident queries | Implemented |
+
+Real Azure cloud authentication, managed identity, RBAC, and networking validation remain outstanding.
 
 ### CQRS-Style Separation
 
 The application separates write processing from read/query responsibilities:
 
 - The Event Ingestion API and Incident Processing Worker handle the write side.
-- The Incident Query API handles the read side using a dedicated read model.
+- The Incident Query API handles the read side through a separate query service and read DbContext.
 - The Query API uses a restricted SQL account with SELECT-only permissions.
-- Both sides currently share the same SQL Server database and incidents table.
+- Both sides currently share the same SQL Server database and `dbo.Incidents` table.
 
 This is a logical CQRS separation. Separate read and write databases, dedicated read projections, and event sourcing are not currently implemented.
 
@@ -78,24 +97,29 @@ This is a logical CQRS separation. Separate read and write databases, dedicated 
 
 ### Event-driven processing
 
-- RabbitMQ exchange and queue-based messaging.
-- Separate publisher and consumer identities.
-- Asynchronous processing outside the ingestion API request.
-- Dedicated dead-letter queue for rejected messages.
+- MassTransit provides a consistent messaging abstraction.
+- RabbitMQ and Azure Service Bus transports are supported.
+- The API publishes `IncidentCreatedEvent` using `IPublishEndpoint`.
+- The Worker consumes events using `IConsumer<IncidentCreatedEvent>`.
+- RabbitMQ uses separate publisher and consumer identities.
+- Azure Service Bus uses topic/subscription-based messaging.
 
 ### Reliability and resilience
 
 - Bounded retries for transient processing failures.
-- Separate handling for transient and permanent failures.
-- Invalid and permanently failed messages are rejected rather than repeatedly retried.
-- Dead-letter handling for rejected and exhausted messages.
+- Retry only for `TransientIncidentProcessingException`.
+- Three total attempts, with retry intervals of 1 and 2 seconds.
+- Circuit breaker protects the Worker against repeated transient processing failures.
+- Non-retryable and exhausted messages are handled through MassTransit's transport-specific error destinations.
+- Database retry handling remains separate from messaging retry handling.
 - Cancellation-aware processing.
 
 ### Idempotent persistence
 
 - Unique Event ID constraint in SQL Server.
 - Duplicate event handling to prevent repeated persistence.
-- Database integration tests covering duplicate processing scenarios.
+- Consumer idempotency protects against duplicate message delivery.
+- Transactional Outbox is deferred; see ADR-004.
 
 ### Incident querying
 
@@ -111,6 +135,7 @@ This is a logical CQRS separation. Separate read and write databases, dedicated 
 - Restricted SQL permissions for the Query API.
 - Local secrets managed through .NET User Secrets and environment configuration.
 - Local environment files and generated configuration excluded from source control.
+- Production Azure integration is intended to use Microsoft Entra ID, managed identities, and Azure Key Vault.
 
 ## API Endpoints
 
@@ -129,7 +154,9 @@ The incident query endpoint supports parameters such as `page`, `pageSize`, and 
 - .NET 11 / C#
 - ASP.NET Core Web API
 - Entity Framework Core
+- MassTransit 8.5.13
 - RabbitMQ 4
+- Azure Service Bus transport (emulator-tested)
 - SQL Server 2022
 - Docker and Docker Compose
 - GitHub Actions
@@ -138,7 +165,8 @@ The incident query endpoint supports parameters such as `page`, `pageSize`, and 
 
 ### Planned technologies and capabilities
 
-- **Azure:** App Services, Azure Functions, Azure Container Registry, AKS, Key Vault, and Application Insights
+- **Azure cloud deployment:** App Services, Azure Functions, Azure Container Registry, AKS, Key Vault, and Application Insights
+- **Azure integration:** Real Azure Service Bus namespace, managed identity, RBAC, and cloud networking validation
 - **Container orchestration:** Kubernetes
 - **Infrastructure as Code:** Terraform
 - **Observability:** OpenTelemetry, Prometheus, and Grafana
@@ -151,20 +179,49 @@ The incident query endpoint supports parameters such as `page`, `pageSize`, and 
 
 The solution includes unit and integration tests covering:
 
-- Event validation and message handling
-- Transient and permanent processing failures
-- Retry behavior and dead-letter handling
-- RabbitMQ integration
+- Event validation and application processing logic
+- Transient processing failures and retry behaviour
+- Message delivery through RabbitMQ
+- Message delivery through Azure Service Bus Emulator
 - SQL Server persistence and idempotency
 - Incident querying, pagination, and filtering
 
-Run the full test suite:
+### Messaging transport integration tests
+
+The dedicated `Messaging.Transport.IntegrationTests` project validates both transports using the production MassTransit publisher and consumer implementations.
+
+Each transport has two integration scenarios:
+
+- `PublishAsync_ShouldDeliverIncidentToConsumer`
+- `PublishAsync_ShouldRetryTransientFailures`
+
+RabbitMQ tests run against a real local RabbitMQ broker. Azure Service Bus tests run against the Azure Service Bus Emulator.
+
+Run the RabbitMQ integration tests:
+
+```powershell
+.\tests\Messaging.Transport.IntegrationTests\scripts\run-messaging-integration-tests.ps1 -Transport RabbitMQ
+```
+
+Run the Azure Service Bus integration tests:
+
+```powershell
+.\tests\Messaging.Transport.IntegrationTests\scripts\run-messaging-integration-tests.ps1 -Transport AzureServiceBus
+```
+
+The script loads the repository's root `.env` file on each execution. Ensure the corresponding broker is running and the required test settings are configured.
+
+The emulator validates the Azure transport integration within its supported capabilities. It does not validate production Azure authentication, managed identity, RBAC, or networking.
+
+### Run the full test suite
 
 ```powershell
 dotnet test .\CloudIncidentManagement.slnx
 ```
 
-Build the solution in Release configuration:
+Ensure required local integration-test dependencies and configuration are available before running the complete suite.
+
+### Build the solution
 
 ```powershell
 dotnet build .\CloudIncidentManagement.slnx -c Release
@@ -186,6 +243,8 @@ Install EF Core tools if required:
 dotnet tool install --global dotnet-ef --version 11.0.1
 ```
 
+The following application setup uses RabbitMQ as the local development transport. The Azure Service Bus transport is covered separately by the emulator integration tests.
+
 ### 1. Configure environment variables
 
 Create a local `.env` file using the example template:
@@ -199,6 +258,7 @@ Populate the required values:
 - RabbitMQ administrator, publisher, and consumer passwords
 - SQL Server administrator password
 - Query API database reader password
+- RabbitMQ integration-test credentials and Azure Service Bus Emulator settings, if running transport integration tests
 
 Do not commit `.env` or any actual credentials.
 
@@ -224,7 +284,6 @@ Docker Compose starts:
 - SQL Server 2022 Developer Edition
 
 The infrastructure services use persistent Docker volumes.
-
 
 ### 4. Configure application User Secrets
 
@@ -324,17 +383,25 @@ The project is being developed incrementally.
 Planned enhancements include:
 
 1. Cloud deployment using Azure services.
-2. Kubernetes-based deployment and orchestration with AKS.
-3. Infrastructure provisioning using Terraform.
-4. Distributed tracing, metrics, and centralized observability.
-5. AI-assisted analysis of incidents, logs, and pipeline failures.
-6. Runbook and knowledge retrieval using RAG.
-7. Automated incident notifications and lifecycle management.
+2. Real Azure Service Bus integration with managed identity and RBAC validation.
+3. Kubernetes-based deployment and orchestration with AKS.
+4. Infrastructure provisioning using Terraform.
+5. Distributed tracing, metrics, and centralized observability.
+6. AI-assisted analysis of incidents, logs, and pipeline failures.
+7. Runbook and knowledge retrieval using RAG.
+8. Automated incident notifications and lifecycle management.
 
 ## Project Status
 
 **Active development — core event processing workflow implemented.**
 
-The current implementation includes event ingestion, asynchronous messaging, background processing, SQL Server persistence, reliability patterns, and incident querying.
+The current implementation includes:
 
-Cloud deployment, advanced observability, and AI-assisted capabilities remain part of the roadmap.
+- Event ingestion through ASP.NET Core.
+- Multi-transport messaging using MassTransit, RabbitMQ, and Azure Service Bus.
+- Background processing and SQL Server persistence.
+- Bounded retries, circuit-breaker protection, and idempotent processing.
+- Incident querying through a separate read API.
+- Unit tests and broker integration tests against RabbitMQ and Azure Service Bus Emulator.
+
+Real Azure cloud authentication and networking, cloud deployment, advanced observability, and AI-assisted capabilities remain part of the roadmap.
