@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IncidentProcessing.SqlServer.IntegrationTests;
 
-public sealed class SqlServerDatabaseTests : IClassFixture<SqlServerFixture>
+[Collection(SqlServerTestCollection.Name)]
+public sealed class SqlServerDatabaseTests
 {
     private readonly SqlServerFixture _fixture;
 

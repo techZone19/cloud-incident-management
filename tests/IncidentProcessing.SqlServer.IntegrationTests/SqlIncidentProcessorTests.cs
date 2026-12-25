@@ -8,7 +8,8 @@ using Microsoft.Data.SqlClient;
 
 namespace IncidentProcessing.SqlServer.IntegrationTests;
 
-public sealed class SqlIncidentProcessorTests : IClassFixture<SqlServerFixture>
+[Collection(SqlServerTestCollection.Name)]
+public sealed class SqlIncidentProcessorTests
 {
     private readonly SqlServerFixture _fixture;
 
