@@ -17,6 +17,7 @@ Adopt **MassTransit 8.5.13** with RabbitMQ and Azure Service Bus transports.
 - Use `IConsumer<IncidentCreatedEvent>` to consume events.
 - Keep the existing event contract unchanged.
 - Keep transport-specific configuration in the infrastructure layer.
+- Common MassTransit registration and shared transport configuration are encapsulated in the CloudIncidentManagement.Messaging building block. The API retains responsibility for publishing events, while the Worker owns consumer registration, receive endpoint configuration and message-processing middleware.
 
 ### Why MassTransit?
 
