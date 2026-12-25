@@ -31,4 +31,4 @@ app.MapGet("/", () => Results.Ok(new
 
 app.MapIncidentEndpoints();
 
-app.Run();
+await app.RunAsync();

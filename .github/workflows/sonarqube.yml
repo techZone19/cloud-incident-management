@@ -23,11 +23,11 @@ jobs:
         env:
           ACCEPT_EULA: "Y"
           MSSQL_PID: Developer
-          MSSQL_SA_PASSWORD: "CiOnly_SqlServer_2026!"
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
         ports:
           - 1433:1433
         options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'CiOnly_SqlServer_2026!' -C -Q 'SELECT 1' -b"
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 15
@@ -63,7 +63,7 @@ jobs:
       - name: Configure SQL integration test connection
         shell: pwsh
         run: |
-          $connectionString = "Server=127.0.0.1,1433;Database=CloudIncidentManagement_IntegrationTests;User Id=sa;Password=CiOnly_SqlServer_2026!;Encrypt=True;TrustServerCertificate=True"
+          $connectionString = "Server=127.0.0.1,1433;Database=CloudIncidentManagement_IntegrationTests;User Id=sa;Password=$env:MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
 
           dotnet user-secrets set "ConnectionStrings:IncidentDatabase" $connectionString --project ./tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj
 

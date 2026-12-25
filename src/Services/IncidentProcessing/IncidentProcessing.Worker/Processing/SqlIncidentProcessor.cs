@@ -3,10 +3,11 @@ using IncidentProcessing.Worker.Persistence;
 using IncidentProcessing.Worker.Persistence.Entities;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace IncidentProcessing.Worker.Processing;
 
-public sealed class SqlIncidentProcessor : IIncidentProcessor
+public sealed partial class SqlIncidentProcessor : IIncidentProcessor
 {
     private const string EventIdIndexName = "IX_Incidents_EventId";
 
@@ -21,6 +22,31 @@ public sealed class SqlIncidentProcessor : IIncidentProcessor
         _logger = logger;
     }
 
+    [LoggerMessage(
+   EventId = 1,
+   Level = LogLevel.Information,
+   Message = "Incident event {EventId} was already processed.")]
+    private static partial void LogIncidentAlreadyProcessed(
+   ILogger logger,
+   Guid eventId);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Information,
+        Message = "Incident event {EventId} was concurrently processed by another delivery.")]
+    private static partial void LogIncidentConcurrentlyProcessed(
+        ILogger logger,
+        Guid eventId);
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Information,
+        Message = "Processed incident event {EventId}.")]
+    private static partial void LogIncidentProcessed(
+        ILogger logger,
+        Guid eventId);
+
+
     public async Task ProcessAsync(
         IncidentCreatedEvent incidentEvent,
         CancellationToken cancellationToken)
@@ -34,9 +60,7 @@ public sealed class SqlIncidentProcessor : IIncidentProcessor
                     incident => incident.EventId == incidentEvent.EventId,
                     cancellationToken))
             {
-                _logger.LogInformation(
-                    "Incident event {EventId} was already processed.",
-                    incidentEvent.EventId);
+                LogIncidentAlreadyProcessed(_logger, incidentEvent.EventId);
                 return;
             }
 
@@ -56,9 +80,7 @@ public sealed class SqlIncidentProcessor : IIncidentProcessor
         catch (DbUpdateException exception)
             when (IsDuplicateEventIdViolation(exception))
         {
-            _logger.LogInformation(
-                "Incident event {EventId} was concurrently processed by another delivery.",
-                incidentEvent.EventId);
+            LogIncidentConcurrentlyProcessed(_logger, incidentEvent.EventId);
             return;
         }
         catch (Exception exception)
@@ -86,9 +108,7 @@ public sealed class SqlIncidentProcessor : IIncidentProcessor
                 exception);
         }
 
-        _logger.LogInformation(
-            "Processed incident event {EventId}.",
-            incidentEvent.EventId);
+        LogIncidentProcessed(_logger, incidentEvent.EventId);
     }
 
     private static bool IsDuplicateEventIdViolation(
