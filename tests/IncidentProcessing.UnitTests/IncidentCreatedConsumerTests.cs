@@ -172,15 +172,11 @@ public sealed class IncidentCreatedConsumerTests
         {
             x.AddConsumer<IncidentCreatedConsumer>();
 
-            x.AddConfigureEndpointsCallback((_, _, endpoint) =>
+            x.UsingInMemory((context, cfg) =>
             {
-                endpoint.UseMessageRetry(retry =>
+                cfg.ReceiveEndpoint("incident-processing", endpoint =>
                 {
-                    retry.Handle<TransientIncidentProcessingException>();
-
-                    retry.Intervals(
-                        TimeSpan.FromSeconds(1),
-                        TimeSpan.FromSeconds(2));
+                    endpoint.ConfigureIncidentProcessing(context, 10);
                 });
             });
         });
