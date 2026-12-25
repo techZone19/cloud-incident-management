@@ -31,8 +31,11 @@ public sealed class MassTransitEventPublisher : IEventPublisher
             },
             cancellationToken);
 
-        _logger.LogInformation(
-            "Incident event {IncidentEventId} published.",
-            incidentEvent.EventId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Incident event {IncidentEventId} published.",
+                incidentEvent.EventId);
+        }
     }
 }

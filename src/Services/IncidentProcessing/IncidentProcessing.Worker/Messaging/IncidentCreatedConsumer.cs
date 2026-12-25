@@ -21,9 +21,12 @@ public sealed class IncidentCreatedConsumer(
             incidentEvent,
             context.CancellationToken);
 
-        logger.LogInformation(
-            "Incident event {IncidentEventId} processed successfully.",
-            incidentEvent.EventId);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Incident event {IncidentEventId} processed successfully.",
+                incidentEvent.EventId);
+        }
     }
 
     private static void Validate(IncidentCreatedEvent incidentEvent)

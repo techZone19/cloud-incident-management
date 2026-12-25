@@ -13,10 +13,7 @@ internal sealed class RecordingIncidentProcessor : IIncidentProcessor
         Guid eventId,
         int transientFailures = 0)
     {
-        if (transientFailures < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(transientFailures));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(transientFailures);
 
         var probe = new ProcessingProbe(transientFailures);
 
