@@ -1,3 +1,4 @@
+using IncidentProcessing.Worker.Configuration;
 using IncidentProcessing.Worker.Processing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

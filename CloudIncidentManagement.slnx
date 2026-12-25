@@ -10,9 +10,14 @@
   <Folder Name="/src/Services/IncidentProcessing/">
     <Project Path="src/Services/IncidentProcessing/IncidentProcessing.Worker/IncidentProcessing.Worker.csproj" />
   </Folder>
+  <Folder Name="/src/Services/IncidentQuery/">
+    <Project Path="src/Services/IncidentQuery/IncidentQuery.Api/IncidentQuery.Api.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/EventIngestion.RabbitMq.IntegrationTests/EventIngestion.RabbitMq.IntegrationTests.csproj" />
     <Project Path="tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj" />
+    <Project Path="tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj" />
     <Project Path="tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj" />
+    <Project Path="tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj" />
   </Folder>
 </Solution>

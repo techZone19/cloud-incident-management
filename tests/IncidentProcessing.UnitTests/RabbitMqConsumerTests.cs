@@ -364,6 +364,9 @@ public class RabbitMqConsumerTests
         var runTask = fixture.Consumer.RunAsync(
             async (_, _, processingToken) =>
             {
+                var pendingProcessing = Task.Delay(
+                    Timeout.InfiniteTimeSpan, processingToken);
+
                 using var registration = processingToken.Register(() =>
                 {
                     callbackInvoked.TrySetResult();
@@ -372,7 +375,7 @@ public class RabbitMqConsumerTests
                 });
 
                 handlerStarted.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, processingToken);
+                await pendingProcessing;
             },
             cancellationSource.Token);
 

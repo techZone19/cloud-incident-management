@@ -51,6 +51,20 @@ public sealed class IncidentMessageHandler
                 token => _incidentProcessor.ProcessAsync(incidentEvent, token),
                 cancellationToken);
         }
+        catch (PermanentIncidentProcessingException exception)
+        {
+            _logger.LogError(
+                exception,
+                "Permanent incident processing failure for event; rejecting the message.");
+
+            await channel.BasicNackAsync(
+                delivery.DeliveryTag,
+                multiple: false,
+                requeue: false,
+                cancellationToken);
+
+            return;
+        }
         catch (TransientIncidentProcessingException)
         {
             cancellationToken.ThrowIfCancellationRequested();

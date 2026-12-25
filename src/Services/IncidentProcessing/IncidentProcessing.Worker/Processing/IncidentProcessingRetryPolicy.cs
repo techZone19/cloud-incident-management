@@ -1,3 +1,4 @@
+using IncidentProcessing.Worker.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace IncidentProcessing.Worker.Processing;

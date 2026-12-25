@@ -21,6 +21,7 @@ jobs:
       RABBITMQ_HOST_MANAGEMENT_PORT: "15673"
       RABBITMQ_DEFINITIONS_FILE: ./infrastructure/rabbitmq/definitions.quorum.local.json
       RABBITMQ_TEST_AMQP_PORT: "5673"
+      MSSQL_SA_PASSWORD: "CI-only-NotARealPassword_123!"
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -75,7 +76,7 @@ jobs:
       - name: Start RabbitMQ and wait for readiness
         shell: bash
         run: |
-          docker compose --project-name "$COMPOSE_PROJECT_NAME" up -d --wait --wait-timeout 120
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" up -d --wait --wait-timeout 120 rabbitmq
           docker compose --project-name "$COMPOSE_PROJECT_NAME" ps
       - name: Run RabbitMQ dead-letter integration test
         env:
