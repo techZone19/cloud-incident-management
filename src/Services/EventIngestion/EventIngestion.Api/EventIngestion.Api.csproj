@@ -9,12 +9,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\CloudIncidentManagement.Contracts\CloudIncidentManagement.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\CloudIncidentManagement.Messaging\CloudIncidentManagement.Messaging.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
-    <PackageReference Include="MassTransit.Azure.ServiceBus.Core" Version="8.5.13" />
-    <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.13" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
     <PackageReference Include="Serilog.Settings.Configuration" Version="11.0.0" />
