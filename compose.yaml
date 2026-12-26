@@ -72,6 +72,72 @@ services:
       retries: 10
       start_period: 60s
 
+  event-ingestion-api:
+    image: cloud-incident-management/event-ingestion-api:local
+    build:
+      context: .
+      dockerfile: src/Services/EventIngestion/EventIngestion.Api/Dockerfile
+
+    ports:
+      - "127.0.0.1:${EVENT_INGESTION_API_HOST_PORT:-8081}:8080"
+
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Messaging__Transport: "${MESSAGING_TRANSPORT:-RabbitMQ}"
+      RabbitMQ__HostName: "rabbitmq"
+      RabbitMQ__Port: "5672"
+      RabbitMQ__VirtualHost: "/"
+      RabbitMQ__UserName: "${RABBITMQ_PUBLISHER_USER:?Set RABBITMQ_PUBLISHER_USER}"
+      RabbitMQ__Password: "${RABBITMQ_PUBLISHER_PASSWORD:?Set RABBITMQ_PUBLISHER_PASSWORD}"
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  incident-processing-worker:
+    image: cloud-incident-management/incident-processing-worker:local
+    build:
+      context: .
+      dockerfile: src/Services/IncidentProcessing/IncidentProcessing.Worker/Dockerfile
+
+    environment:
+      Messaging__Transport: "${MESSAGING_TRANSPORT:-RabbitMQ}"
+      RabbitMQ__HostName: "rabbitmq"
+      RabbitMQ__Port: "5672"
+      RabbitMQ__VirtualHost: "/"
+      RabbitMQ__UserName: "${RABBITMQ_CONSUMER_USER:?Set RABBITMQ_CONSUMER_USER}"
+      RabbitMQ__Password: "${RABBITMQ_CONSUMER_PASSWORD:?Set RABBITMQ_CONSUMER_PASSWORD}"
+      ConnectionStrings__IncidentDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_worker;Password=${INCIDENT_WORKER_DB_PASSWORD:?Set INCIDENT_WORKER_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      sqlserver:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  incident-query-api:
+    image: cloud-incident-management/incident-query-api:local
+    build:
+      context: .
+      dockerfile: src/Services/IncidentQuery/IncidentQuery.Api/Dockerfile
+
+    ports:
+      - "127.0.0.1:${INCIDENT_QUERY_API_HOST_PORT:-8082}:8080"
+
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__IncidentReadDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_query_reader;Password=${INCIDENT_QUERY_DB_PASSWORD:?Set INCIDENT_QUERY_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+    restart: unless-stopped
+
 volumes:
   rabbitmq-quorum-data:
   sqlserver_data:

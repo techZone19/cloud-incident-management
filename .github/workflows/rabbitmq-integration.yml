@@ -21,7 +21,6 @@ jobs:
       RABBITMQ_HOST_MANAGEMENT_PORT: "15673"
       RABBITMQ_DEFINITIONS_FILE: ./infrastructure/rabbitmq/definitions.quorum.local.json
       RABBITMQ_TEST_AMQP_PORT: "5673"
-      MSSQL_SA_PASSWORD: "CI-only-NotARealPassword_123!"
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -60,6 +59,13 @@ jobs:
           echo "::add-mask::$consumer_password"
           echo "RABBITMQ_CONSUMER_PASSWORD=$consumer_password" >> .env
           echo "RABBITMQ_CONSUMER_PASSWORD=$consumer_password" >> "$GITHUB_ENV"
+          # Generate temporary SQL values required by Docker Compose.
+          # This workflow starts RabbitMQ only; these values are not used.
+          for variable in MSSQL_SA_PASSWORD INCIDENT_WORKER_DB_PASSWORD INCIDENT_QUERY_DB_PASSWORD; do
+              value="$(openssl rand -hex 32)"
+              echo "::add-mask::$value"
+              printf '%s=%s\n' "$variable" "$value" >> .env
+          done
           echo "Temporary RabbitMQ credentials generated successfully."
       - name: Provision RabbitMQ configuration
         shell: pwsh
