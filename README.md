@@ -227,12 +227,13 @@ Ensure required local integration-test dependencies and configuration are availa
 dotnet build .\CloudIncidentManagement.slnx -c Release
 ```
 
+
 ## Local Development
 
 ### Prerequisites
 
 - .NET 11 SDK
-- Docker Desktop
+- Docker Desktop with Docker Compose v2
 - PowerShell
 - SQL Server command-line utility (`sqlcmd`)
 - Entity Framework Core CLI 11.0.1
@@ -243,24 +244,35 @@ Install EF Core tools if required:
 dotnet tool install --global dotnet-ef --version 11.0.1
 ```
 
-The following application setup uses RabbitMQ as the local development transport. The Azure Service Bus transport is covered separately by the emulator integration tests.
+The default local messaging transport is RabbitMQ. Azure Service Bus Emulator is covered separately by the messaging integration tests.
 
 ### 1. Configure environment variables
 
-Create a local `.env` file using the example template:
+Create a local `.env` file:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Populate the required values:
+Populate the values in `.env`. The configuration includes:
 
-- RabbitMQ administrator, publisher, and consumer passwords
-- SQL Server administrator password
-- Query API database reader password
-- RabbitMQ integration-test credentials and Azure Service Bus Emulator settings, if running transport integration tests
+| Variable | Purpose |
+|---|---|
+| `RABBITMQ_ADMIN_USER` | RabbitMQ administrative identity |
+| `RABBITMQ_ADMIN_PASSWORD` | RabbitMQ administrative password |
+| `RABBITMQ_PUBLISHER_USER` | Event Ingestion API publisher identity |
+| `RABBITMQ_PUBLISHER_PASSWORD` | Publisher password |
+| `RABBITMQ_CONSUMER_USER` | Incident Processing Worker consumer identity |
+| `RABBITMQ_CONSUMER_PASSWORD` | Consumer password |
+| `MSSQL_SA_PASSWORD` | SQL Server administrative password |
+| `INCIDENT_WORKER_DB_PASSWORD` | Worker SQL login password |
+| `INCIDENT_QUERY_DB_PASSWORD` | Query API SQL login password |
+| `SQLSERVER_HOST_PORT` | SQL Server host port |
+| `EVENT_INGESTION_API_HOST_PORT` | Event Ingestion API host port |
+| `INCIDENT_QUERY_API_HOST_PORT` | Incident Query API host port |
+| `MESSAGING_TRANSPORT` | Default messaging transport (`RabbitMQ`) |
 
-Do not commit `.env` or any actual credentials.
+Use strong local passwords. Do not commit `.env`, User Secrets, or generated credentials.
 
 ### 2. Provision RabbitMQ
 
@@ -274,58 +286,51 @@ This script validates the configuration, generates RabbitMQ-compatible password 
 
 ### 3. Start infrastructure dependencies
 
-```powershell
-docker compose up -d
-```
-
-Docker Compose starts:
-
-- RabbitMQ 4 with management interface
-- SQL Server 2022 Developer Edition
-
-The infrastructure services use persistent Docker volumes.
-
-### 4. Configure application User Secrets
-
-The projects already have User Secrets configured. Run the following commands from the repository root, replacing the password placeholders with your local credentials.
-
-**Event Ingestion API — RabbitMQ publisher**
+Start RabbitMQ and SQL Server first:
 
 ```powershell
-dotnet user-secrets set "RabbitMQ:UserName" "incident_publisher" --project .\src\Services\EventIngestion\EventIngestion.Api\EventIngestion.Api.csproj
-
-dotnet user-secrets set "RabbitMQ:Password" "<publisher-password>" --project .\src\Services\EventIngestion\EventIngestion.Api\EventIngestion.Api.csproj
+docker compose up -d rabbitmq sqlserver
 ```
 
-**Incident Processing Worker — RabbitMQ consumer and SQL writer**
+Check their status:
 
 ```powershell
-dotnet user-secrets set "RabbitMQ:UserName" "incident_consumer" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
-
-dotnet user-secrets set "RabbitMQ:Password" "<consumer-password>" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
-
-dotnet user-secrets set "ConnectionStrings:IncidentDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=<worker-sql-user>;Password=<worker-sql-password>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+docker compose ps
 ```
 
-**Incident Query API — read-only SQL account**
+Wait until both services are healthy before proceeding.
+
+The local infrastructure includes:
+
+| Service | Host address | Purpose |
+|---|---|---|
+| RabbitMQ | `localhost:5672` | AMQP messaging |
+| RabbitMQ Management | `http://localhost:15672` | Broker administration |
+| SQL Server | `localhost:1433` | Incident persistence |
+
+The infrastructure uses persistent Docker volumes.
+
+### 4. Configure database connection settings
+
+The Incident Processing Worker owns the EF Core database migration.
+
+For initial database creation and schema updates, configure the Worker's connection string with an administrative SQL account:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:IncidentDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=sa;Password=<MSSQL_SA_PASSWORD>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+```
+
+Configure the Query API connection string so the provisioning script can determine its target database:
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:IncidentReadDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=incident_query_reader;Password=<query-reader-password>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentQuery\IncidentQuery.Api\IncidentQuery.Api.csproj
 ```
 
-The Query API password must match `INCIDENT_QUERY_DB_PASSWORD` in the local `.env` file.
-
-Use a SQL account with the required write permissions for the Worker. The Query API must use the restricted `incident_query_reader` account.
-
-If you configure a different SQL Server host port, update the connection strings accordingly.
-
-Keep User Secrets and `.env` local. Never commit actual credentials.
+Use the same database name for both services.
 
 ### 5. Apply database migrations
 
-The Incident Processing Worker owns the EF Core database migration.
-
-Run:
+Run the EF Core migration using the administrative connection configured above:
 
 ```powershell
 dotnet ef database update `
@@ -336,9 +341,25 @@ dotnet ef database update `
 
 This creates or updates the database schema.
 
-### 6. Provision the Query API read-only account
+Application runtime accounts should not be used to apply migrations.
 
-After configuring the Worker and Query API connection strings and applying the migration, run:
+### 6. Provision restricted SQL accounts
+
+Provision the Worker's SQL account:
+
+```powershell
+.\infrastructure\sqlserver\provision-worker.ps1
+```
+
+The script provisions the `incident_worker` login using `INCIDENT_WORKER_DB_PASSWORD` from `.env`.
+
+The Worker requires:
+
+- SELECT on `dbo.Incidents` for duplicate-event checks.
+- INSERT on `dbo.Incidents` for incident persistence.
+- No UPDATE or DELETE permissions.
+
+Provision the Query API's read-only account:
 
 ```powershell
 .\infrastructure\sqlserver\provision-query-reader.ps1
@@ -349,12 +370,168 @@ The script:
 - Reads the SQL administrator and Query API reader passwords from `.env`.
 - Determines the database name from the Worker and Query API User Secrets.
 - Verifies that both services target the same database.
-- Creates or updates the `incident_query_reader` SQL login and database user.
+- Creates or updates the `incident_query_reader` login and database user.
 - Grants SELECT permission on `dbo.Incidents`.
 
-The script is designed to be repeatable and does not print passwords.
+The provisioning scripts are designed to be repeatable and do not print passwords.
 
-### 7. Run the application services
+After provisioning, replace the Worker's temporary administrative connection string with its restricted runtime connection:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:IncidentDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=incident_worker;Password=<worker-sql-password>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+```
+
+The password must match `INCIDENT_WORKER_DB_PASSWORD` in `.env`.
+
+The Query API connection string must use `incident_query_reader` and match `INCIDENT_QUERY_DB_PASSWORD`.
+
+### 7. Run the application using Docker Compose
+
+After infrastructure, schema, and SQL account provisioning are complete, validate the Compose configuration:
+
+```powershell
+docker compose config --quiet
+```
+
+Build and start all application services:
+
+```powershell
+docker compose up -d --build
+```
+
+Docker Compose starts:
+
+| Container | Responsibility | Host access |
+|---|---|---|
+| `event-ingestion-api` | Receives events and publishes messages | `http://localhost:8081` |
+| `incident-processing-worker` | Consumes messages and persists incidents | Internal worker |
+| `incident-query-api` | Exposes incident query endpoints | `http://localhost:8082` |
+| `rabbitmq` | Message broker | Ports 5672 and 15672 |
+| `sqlserver` | Incident database | Port 1433 |
+
+The API containers listen on port 8080 internally. The host ports are configurable through `.env`.
+
+The Worker and APIs connect to infrastructure using Docker Compose service names such as `rabbitmq` and `sqlserver`, rather than `localhost`.
+
+The Compose configuration supplies runtime credentials through environment variables. The application containers use separate RabbitMQ and SQL identities.
+
+### 8. Verify the Dockerized application
+
+Check container status:
+
+```powershell
+docker compose ps
+```
+
+Check the Event Ingestion API health endpoint:
+
+```powershell
+Invoke-RestMethod http://localhost:8081/health
+```
+
+Check the Incident Query API:
+
+```powershell
+Invoke-RestMethod http://localhost:8082/
+```
+
+Submit an event to `POST /api/events` using a valid `IncidentCreatedEvent` request body.
+
+Then query the persisted incident:
+
+```text
+GET http://localhost:8082/api/incidents/{eventId}
+```
+
+The expected processing flow is:
+
+```text
+Client
+  |
+  v
+Event Ingestion API
+  |
+  v
+MassTransit Publisher
+  |
+  v
+RabbitMQ
+  |
+  v
+Incident Processing Worker
+  |
+  v
+SQL Server
+  |
+  v
+Incident Query API
+```
+
+Inspect application logs:
+
+```powershell
+docker compose logs -f event-ingestion-api
+docker compose logs -f incident-processing-worker
+docker compose logs -f incident-query-api
+```
+
+### 9. Alternative: Run services locally with .NET
+
+Docker Compose can also be used only for infrastructure dependencies, while the application services run directly on the development machine.
+
+This approach uses RabbitMQ and SQL Server in Docker, while the three .NET services run locally using `dotnet run`.
+
+#### 9.1 Start infrastructure dependencies
+
+Start RabbitMQ and SQL Server:
+
+```powershell
+docker compose up -d rabbitmq sqlserver
+```
+
+Ensure both containers are healthy before proceeding.
+
+#### 9.2 Configure RabbitMQ credentials
+
+Configure .NET User Secrets for the Event Ingestion API:
+
+```powershell
+dotnet user-secrets set "RabbitMQ:UserName" "incident_publisher" --project .\src\Services\EventIngestion\EventIngestion.Api\EventIngestion.Api.csproj
+
+dotnet user-secrets set "RabbitMQ:Password" "<publisher-password>" --project .\src\Services\EventIngestion\EventIngestion.Api\EventIngestion.Api.csproj
+```
+
+Configure the Incident Processing Worker's RabbitMQ credentials:
+
+```powershell
+dotnet user-secrets set "RabbitMQ:UserName" "incident_consumer" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+
+dotnet user-secrets set "RabbitMQ:Password" "<consumer-password>" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+```
+
+The passwords must match the corresponding RabbitMQ credentials configured in `.env`.
+
+#### 9.3 Configure SQL Server connection strings
+
+Configure the Incident Processing Worker to use the restricted `incident_worker` SQL account:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:IncidentDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=incident_worker;Password=<worker-sql-password>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker\IncidentProcessing.Worker.csproj
+```
+
+Configure the Incident Query API to use the read-only `incident_query_reader` account:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:IncidentReadDatabase" "Server=127.0.0.1,1433;Database=CloudIncidentManagement;User Id=incident_query_reader;Password=<query-reader-password>;Encrypt=True;TrustServerCertificate=True" --project .\src\Services\IncidentQuery\IncidentQuery.Api\IncidentQuery.Api.csproj
+```
+
+The passwords must match `INCIDENT_WORKER_DB_PASSWORD` and `INCIDENT_QUERY_DB_PASSWORD` in `.env`, respectively.
+
+Complete database migration and SQL account provisioning as described in steps 4–6 before running the application services.
+
+The Worker uses SELECT and INSERT permissions, while the Query API has SELECT-only access.
+
+#### 9.4 Run the application services
 
 Start each service in a separate terminal.
 
@@ -374,6 +551,26 @@ dotnet run --project .\src\Services\IncidentProcessing\IncidentProcessing.Worker
 
 ```powershell
 dotnet run --project .\src\Services\IncidentQuery\IncidentQuery.Api\IncidentQuery.Api.csproj
+```
+
+#### 9.5 Access the services
+
+When running the services locally with `dotnet run`, use the application URLs displayed in the terminal during startup. The actual ports are determined by the ASP.NET Core launch profiles and may differ from the Docker Compose host ports.
+
+The following endpoints are available:
+
+| Service | Endpoint |
+|---|---|
+| Event Ingestion API health | `<Event Ingestion API base URL>/health` |
+| Incident Query API | `<Incident Query API base URL>/` |
+| RabbitMQ Management | `http://localhost:15672` |
+
+For local execution, the services connect to RabbitMQ and SQL Server through `localhost` and their configured host ports.
+
+If you change `SQLSERVER_HOST_PORT` in `.env`, update the SQL Server host port in both application connection strings accordingly.
+
+Keep all credentials in .NET User Secrets or local environment configuration. Never commit actual credentials.
+
 ```
 
 ## Roadmap
