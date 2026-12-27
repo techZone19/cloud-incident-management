@@ -21,5 +21,7 @@
     <Project Path="tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj" />
     <Project Path="tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj" />
     <Project Path="tests/Messaging.Transport.IntegrationTests/Messaging.Transport.IntegrationTests.csproj" />
+    <Project Path="tests/IncidentQuery.IntegrationTests/IncidentQuery.IntegrationTests.csproj" />
+    <Project Path="tests/HealthChecks.IntegrationTests/HealthChecks.IntegrationTests.csproj" />
   </Folder>
 </Solution>
