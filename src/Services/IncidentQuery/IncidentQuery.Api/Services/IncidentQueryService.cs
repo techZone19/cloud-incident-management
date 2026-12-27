@@ -168,9 +168,12 @@ public sealed class IncidentQueryService(
             {
                 IncidentCacheMetrics.CacheHits.Add(1);
 
-                logger.LogDebug(
-                    "Cache hit for incident {EventId}.",
-                    eventId);
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    logger.LogDebug(
+                        "Cache hit for incident {EventId}.",
+                        eventId);
+                }
 
                 return (incident, false);
             }
@@ -222,10 +225,13 @@ public sealed class IncidentQueryService(
         }
         catch (BrokenCircuitException exception)
         {
-            logger.LogDebug(
-                exception,
-                "Redis circuit is open. Skipping cache write for incident {EventId}.",
-                eventId);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug(
+                    exception,
+                    "Redis circuit is open. Skipping cache write for incident {EventId}.",
+                    eventId);
+            }
         }
     }
 

@@ -13,6 +13,8 @@ public sealed class EventIngestionHealthTests
 {
     private readonly WebApplicationFactory<Program> _factory;
 
+    private static readonly string[] ReadyTags = ["ready"];
+
     public EventIngestionHealthTests(
         WebApplicationFactory<Program> factory)
     {
@@ -61,7 +63,7 @@ public sealed class EventIngestionHealthTests
                         "messaging-unhealthy",
                         () => HealthCheckResult.Unhealthy(
                             "Simulated messaging failure"),
-                        tags: new[] { "ready" });
+                        tags: ReadyTags);
             });
         });
 

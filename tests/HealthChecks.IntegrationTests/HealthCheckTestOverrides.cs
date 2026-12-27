@@ -6,6 +6,7 @@ namespace HealthChecks.IntegrationTests;
 
 internal static class HealthCheckTestOverrides
 {
+    private static readonly string[] ReadyTags = ["ready"];
     public static void Replace(
         IServiceCollection services,
         params (string Name, HealthStatus Status)[] checks)
@@ -21,7 +22,7 @@ internal static class HealthCheckTestOverrides
                         name,
                         _ => new FixedHealthCheck(status),
                         HealthStatus.Unhealthy,
-                        new[] { "ready" }));
+                        ReadyTags));
             }
         });
     }
