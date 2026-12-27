@@ -106,4 +106,30 @@ public class EventIngestionApiTests
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    [Fact]
+    public async Task PostEvent_WithEmptySeverity_ReturnsBadRequest()
+    {
+        // Arrange
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        var request = new
+        {
+            Source = "AzureAppService",
+            Severity = "",
+            Message = "Database connection timeout"
+        };
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/events", request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        factory.EventPublisherMock.Verify(
+            publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 }
