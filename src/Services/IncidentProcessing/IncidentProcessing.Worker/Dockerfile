@@ -16,11 +16,18 @@ RUN dotnet publish "src/Services/IncidentProcessing/IncidentProcessing.Worker/In
 
 
 # Stage 2: Runtime image
-FROM mcr.microsoft.com/dotnet/runtime:11.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 USER $APP_UID
+
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
 
 COPY --from=build /app/publish .
 

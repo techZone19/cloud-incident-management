@@ -8,8 +8,13 @@ using IncidentProcessing.Worker.Processing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using IncidentProcessing.Worker.HealthChecks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 var incidentConnectionString =
     builder.Configuration.GetConnectionString("IncidentDatabase");
@@ -93,6 +98,27 @@ builder.Services.AddMessagingTransport(
             });
     });
 
-var host = builder.Build();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>(
+        "sql-server",
+        tags: ["ready"]);
 
-await host.RunAsync();
+var app = builder.Build();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+});
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready"),
+    ResultStatusCodes =
+    {
+        [HealthStatus.Healthy] = StatusCodes.Status200OK,
+        [HealthStatus.Degraded] = StatusCodes.Status503ServiceUnavailable,
+        [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
+    }
+});
+
+await app.RunAsync();

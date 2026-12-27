@@ -28,6 +28,10 @@ ENV ASPNETCORE_HTTP_PORTS=8080
 
 EXPOSE 8080
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # Run as a non-root user
 USER $APP_UID
 
