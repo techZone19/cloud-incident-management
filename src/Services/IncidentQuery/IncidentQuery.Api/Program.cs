@@ -8,8 +8,16 @@ using OpenTelemetry.Metrics;
 using IncidentQuery.Api.HealthChecks;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((context, services, configuration) =>
+{
+    configuration
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services);
+});
 
 // Register application and infrastructure modules
 builder.Services
@@ -58,4 +66,11 @@ app.MapIncidentEndpoints();
 // Prometheus metrics endpoint
 app.MapPrometheusScrapingEndpoint();
 
-await app.RunAsync();
+try
+{
+    await app.RunAsync();
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}

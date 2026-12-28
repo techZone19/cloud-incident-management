@@ -82,6 +82,38 @@ services:
       retries: 10
       start_period: 60s
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null || exit 1"
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.6.0
+    environment:
+      SERVER_NAME: kibana
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
   event-ingestion-api:
     image: cloud-incident-management/event-ingestion-api:local
     build:
@@ -99,6 +131,7 @@ services:
       RabbitMQ__VirtualHost: "/"
       RabbitMQ__UserName: "${RABBITMQ_PUBLISHER_USER:?Set RABBITMQ_PUBLISHER_USER}"
       RabbitMQ__Password: "${RABBITMQ_PUBLISHER_PASSWORD:?Set RABBITMQ_PUBLISHER_PASSWORD}"
+      Serilog__WriteTo__1__Args__nodes__0: "http://elasticsearch:9200"
 
     depends_on:
       rabbitmq:
@@ -128,6 +161,7 @@ services:
       RabbitMQ__UserName: "${RABBITMQ_CONSUMER_USER:?Set RABBITMQ_CONSUMER_USER}"
       RabbitMQ__Password: "${RABBITMQ_CONSUMER_PASSWORD:?Set RABBITMQ_CONSUMER_PASSWORD}"
       ConnectionStrings__IncidentDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_worker;Password=${INCIDENT_WORKER_DB_PASSWORD:?Set INCIDENT_WORKER_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      Serilog__WriteTo__1__Args__nodes__0: "http://elasticsearch:9200"
 
     depends_on:
       rabbitmq:
@@ -157,6 +191,7 @@ services:
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__IncidentReadDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_query_reader;Password=${INCIDENT_QUERY_DB_PASSWORD:?Set INCIDENT_QUERY_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
       Redis__Configuration: "redis:6379"
+      Serilog__WriteTo__1__Args__nodes__0: "http://elasticsearch:9200"
 
     depends_on:
       sqlserver:
@@ -197,3 +232,4 @@ volumes:
   sqlserver_data:
   prometheus_data:
   grafana_data:
+  elasticsearch_data:

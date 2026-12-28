@@ -3,9 +3,11 @@ using CloudIncidentManagement.Contracts.Events;
 using IncidentProcessing.Worker.Messaging;
 using IncidentProcessing.Worker.Processing;
 using MassTransit;
+using MassTransit.Logging;
 using MassTransit.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using System.Diagnostics;
 
 namespace IncidentProcessing.UnitTests;
 
@@ -145,6 +147,56 @@ public sealed class IncidentCreatedConsumerTests
                 It.IsAny<IncidentCreatedEvent>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Consume_WhenPublishedWithinActivity_ContinuesTraceContext()
+    {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source =>
+                source.Name == DiagnosticHeaders.DefaultListenerName,
+
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+
+            SampleUsingParentId = (ref ActivityCreationOptions<string> _) =>
+                ActivitySamplingResult.AllDataAndRecorded
+        };
+
+        ActivitySource.AddActivityListener(listener);
+
+        var processor = CreateProcessor();
+        ActivityContext? consumedContext = null;
+
+        processor
+            .Setup(x => x.ProcessAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<IncidentCreatedEvent, CancellationToken>(
+                (_, _) => consumedContext = Activity.Current?.Context)
+            .Returns(Task.CompletedTask);
+
+        await using var provider = await CreateProvider(processor);
+
+        var harness = provider.GetRequiredService<ITestHarness>();
+        var incidentEvent = CreateIncidentEvent();
+
+        using var parentActivity = new Activity("EventIngestionRequest")
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+
+        await harness.Bus.Publish(incidentEvent);
+
+        Assert.True(await harness.Consumed.Any<IncidentCreatedEvent>(
+            x => x.Context.Message.EventId == incidentEvent.EventId));
+
+        Assert.True(consumedContext.HasValue);
+
+        var actualContext = consumedContext.GetValueOrDefault();
+
+        Assert.Equal(parentActivity.TraceId, actualContext.TraceId);
+        Assert.NotEqual(parentActivity.SpanId, actualContext.SpanId);
     }
 
     private static Mock<IIncidentProcessor> CreateProcessor()
