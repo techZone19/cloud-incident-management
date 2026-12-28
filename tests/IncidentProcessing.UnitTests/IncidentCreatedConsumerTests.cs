@@ -6,6 +6,8 @@ using MassTransit;
 using MassTransit.Logging;
 using MassTransit.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Diagnostics;
 
@@ -218,6 +220,16 @@ public sealed class IncidentCreatedConsumerTests
         var services = new ServiceCollection();
 
         services.AddLogging();
+
+        var logger = new Mock<ILogger<IncidentCreatedConsumer>>();
+
+        logger
+            .Setup(x => x.IsEnabled(LogLevel.Information))
+            .Returns(true);
+
+        services.AddSingleton<ILogger<IncidentCreatedConsumer>>(
+            logger.Object);
+
         services.AddScoped<IIncidentProcessor>(_ => processor.Object);
 
         services.AddMassTransitTestHarness(x =>

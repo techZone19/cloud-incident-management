@@ -2,7 +2,7 @@
 using CloudIncidentManagement.Contracts.Events;
 using EventIngestion.Api.Messaging;
 using MassTransit;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace EventIngestion.UnitTests.Messaging;
@@ -11,11 +11,17 @@ public sealed class MassTransitEventPublisherTests
 {
     private readonly Mock<IPublishEndpoint> _publishEndpointMock = new();
 
+    private readonly Mock<ILogger<MassTransitEventPublisher>> _loggerMock = new();
+
     private MassTransitEventPublisher CreateSut()
     {
+        _loggerMock
+            .Setup(logger => logger.IsEnabled(LogLevel.Information))
+            .Returns(true);
+
         return new MassTransitEventPublisher(
             _publishEndpointMock.Object,
-            NullLogger<MassTransitEventPublisher>.Instance);
+            _loggerMock.Object);
     }
 
     [Fact]
