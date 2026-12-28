@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars only after choosing the region and unique suffix.
+# Example values only; do not assume West Europe is the selected region.
+# location   = "westeurope"
+# name_suffix = "abc12"
+# aks_node_vm_size = "Standard_D2as_v5"
+
+# Supply the SQL password through the local TF_VAR_sql_admin_password
+# environment variable, not in this file.

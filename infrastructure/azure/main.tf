@@ -1,0 +1,159 @@
+data "azurerm_client_config" "current" {}
+
+locals {
+  base_name    = "${var.project_name}-${var.environment}-${var.name_suffix}"
+  compact_name = replace(local.base_name, "-", "")
+
+  tags = {
+    project     = "cloud-incident-management"
+    environment = var.environment
+    managed_by  = "terraform"
+  }
+}
+
+resource "azurerm_resource_group" "main" {
+  name     = "rg-${local.base_name}"
+  location = var.location
+  tags     = local.tags
+}
+
+resource "azurerm_container_registry" "main" {
+  name                = "acr${local.compact_name}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  sku                 = "Basic"
+  admin_enabled       = false
+  tags                = local.tags
+}
+
+resource "azurerm_log_analytics_workspace" "main" {
+  name                = "law-${local.base_name}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.1
+  tags                = local.tags
+}
+
+resource "azurerm_application_insights" "main" {
+  name                = "appi-${local.base_name}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  application_type    = "web"
+  workspace_id        = azurerm_log_analytics_workspace.main.id
+
+  daily_data_cap_in_gb = 0.1
+  retention_in_days    = 30
+
+  tags = local.tags
+}
+
+resource "azurerm_servicebus_namespace" "main" {
+  name                = "sb-${local.base_name}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  sku                 = "Standard"
+  minimum_tls_version = "1.2"
+  tags                = local.tags
+}
+
+resource "azurerm_servicebus_topic" "incident_created" {
+  name         = "incident-created"
+  namespace_id = azurerm_servicebus_namespace.main.id
+
+  default_message_ttl          = "PT1H"
+  requires_duplicate_detection = false
+}
+
+resource "azurerm_servicebus_subscription" "incident_processing" {
+  name     = "incident-processing"
+  topic_id = azurerm_servicebus_topic.incident_created.id
+
+  lock_duration                        = "PT1M"
+  max_delivery_count                   = 10
+  dead_lettering_on_message_expiration = false
+  default_message_ttl                  = "PT1H"
+}
+
+resource "azurerm_mssql_server" "main" {
+  name                          = "sql-${local.base_name}"
+  resource_group_name           = azurerm_resource_group.main.name
+  location                      = azurerm_resource_group.main.location
+  version                       = "12.0"
+  administrator_login           = var.sql_admin_username
+  administrator_login_password  = var.sql_admin_password
+  minimum_tls_version           = "1.2"
+  public_network_access_enabled = true
+  tags                          = local.tags
+}
+
+resource "azurerm_mssql_database" "main" {
+  name                 = "cloud-incident-management"
+  server_id            = azurerm_mssql_server.main.id
+  sku_name             = "Basic"
+  max_size_gb          = 2
+  storage_account_type = "Local"
+  tags                 = local.tags
+}
+
+# Temporary development connectivity. This permits Azure services broadly;
+# it is not a substitute for private networking or a production firewall design.
+resource "azurerm_mssql_firewall_rule" "allow_azure_services" {
+  name             = "AllowAzureServices"
+  server_id        = azurerm_mssql_server.main.id
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
+}
+
+resource "azurerm_key_vault" "main" {
+  name                = "kv${local.compact_name}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+  sku_name            = "standard"
+
+  rbac_authorization_enabled = true
+  soft_delete_retention_days = 7
+  purge_protection_enabled   = false
+
+  tags = local.tags
+}
+
+resource "azurerm_kubernetes_cluster" "main" {
+  name                = "aks-${local.base_name}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  dns_prefix          = local.base_name
+  sku_tier            = "Free"
+
+  default_node_pool {
+    name            = "system"
+    node_count      = 1
+    vm_size         = var.aks_node_vm_size
+    os_disk_size_gb = 64
+    type            = "VirtualMachineScaleSets"
+  }
+
+  # Keep a traditional fixed node pool; do not enable automatic node provisioning.
+  node_provisioning_profile {
+    mode = "Manual"
+  }
+
+  # AKS requires a cluster identity. Application/workload identities and
+  # their role assignments are deliberately deferred to deployment.
+  identity {
+    type = "SystemAssigned"
+  }
+
+  role_based_access_control_enabled = true
+
+  network_profile {
+    network_plugin      = "azure"
+    network_plugin_mode = "overlay"
+    load_balancer_sku   = "standard"
+    outbound_type       = "loadBalancer"
+  }
+
+  tags = local.tags
+}
