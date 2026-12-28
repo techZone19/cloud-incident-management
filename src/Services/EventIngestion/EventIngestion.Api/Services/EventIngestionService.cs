@@ -26,7 +26,7 @@ public sealed class EventIngestionService(
             cancellationToken);
 
         logger.LogInformation(
-            "Event {IncidentEventId} received from {Source} with severity {Severity}",
+            "Event {EventId} received from {Source} with severity {Severity}",
             incidentEvent.EventId,
             source,
             severity);

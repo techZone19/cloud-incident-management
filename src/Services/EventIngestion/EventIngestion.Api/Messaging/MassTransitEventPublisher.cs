@@ -34,7 +34,7 @@ public sealed class MassTransitEventPublisher : IEventPublisher
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformation(
-                "Incident event {IncidentEventId} published.",
+                "Incident event {EventId} published.",
                 incidentEvent.EventId);
         }
     }

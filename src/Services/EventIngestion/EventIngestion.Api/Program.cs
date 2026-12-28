@@ -5,6 +5,9 @@ using EventIngestion.Api.Services;
 using Serilog;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using MassTransit;
+using OpenTelemetry.Trace;
+using MassTransit.Logging;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,6 +26,11 @@ builder.Services.AddScoped<IEventPublisher, MassTransitEventPublisher>();
 builder.Services.AddHealthChecks();
 
 builder.Services.AddMessagingTransport(builder.Configuration);
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddSource("Microsoft.AspNetCore")
+        .AddSource(DiagnosticHeaders.DefaultListenerName));
 
 var app = builder.Build();
 
@@ -64,4 +72,11 @@ app.MapHealthChecks("/health", new HealthCheckOptions
 
 app.MapEventEndpoints();
 
-await app.RunAsync();
+try
+{
+    await app.RunAsync();
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}

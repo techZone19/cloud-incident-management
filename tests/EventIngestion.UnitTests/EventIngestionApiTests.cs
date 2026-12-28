@@ -4,6 +4,7 @@ using System.Text.Json;
 using CloudIncidentManagement.Contracts.Events;
 using EventIngestion.Api.Messaging;
 using Moq;
+using System.Diagnostics;
 
 namespace EventIngestion.UnitTests;
 
@@ -132,4 +133,41 @@ public class EventIngestionApiTests
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
+    [Fact]
+    public async Task PostEvent_WithTraceParent_PreservesTraceContextWhenPublishing()
+    {
+        const string traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        const string parentSpanId = "00f067aa0ba902b7";
+
+        string? publishedTraceId = null;
+
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        factory.EventPublisherMock
+            .Setup(publisher => publisher.PublishAsync(
+                It.IsAny<IncidentCreatedEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<IncidentCreatedEvent, CancellationToken>(
+                (_, _) => publishedTraceId =
+                    Activity.Current?.TraceId.ToHexString())
+            .Returns(Task.CompletedTask);
+
+        client.DefaultRequestHeaders.TryAddWithoutValidation(
+            "traceparent",
+            $"00-{traceId}-{parentSpanId}-01");
+
+        var request = new
+        {
+            Source = "AzureAppService",
+            Severity = "Critical",
+            Message = "Trace context propagation test"
+        };
+
+        var response = await client.PostAsJsonAsync("/api/events", request);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(traceId, publishedTraceId);
+    }
+
 }

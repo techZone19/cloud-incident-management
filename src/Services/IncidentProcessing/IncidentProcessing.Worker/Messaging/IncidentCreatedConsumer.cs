@@ -24,7 +24,7 @@ public sealed class IncidentCreatedConsumer(
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
-                "Incident event {IncidentEventId} processed successfully.",
+                "Incident event {EventId} processed successfully.",
                 incidentEvent.EventId);
         }
     }

@@ -28,6 +28,7 @@ ENV ASPNETCORE_HTTP_PORTS=8080
 
 EXPOSE 8080
 
+# Install curl for container health checks
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*

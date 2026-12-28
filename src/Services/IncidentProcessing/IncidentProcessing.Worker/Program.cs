@@ -13,8 +13,19 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Serilog;
+using MassTransit;
+using OpenTelemetry.Trace;
+using MassTransit.Logging;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((context, services, configuration) =>
+{
+    configuration
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services);
+});
 
 var incidentConnectionString =
     builder.Configuration.GetConnectionString("IncidentDatabase");
@@ -98,6 +109,11 @@ builder.Services.AddMessagingTransport(
             });
     });
 
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddSource("Microsoft.AspNetCore")
+        .AddSource(DiagnosticHeaders.DefaultListenerName));
+
 builder.Services.AddHealthChecks()
     .AddCheck<SqlServerHealthCheck>(
         "sql-server",
@@ -121,4 +137,11 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     }
 });
 
-await app.RunAsync();
+try
+{
+    await app.RunAsync();
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}

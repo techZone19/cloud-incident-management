@@ -1,4 +1,5 @@
 using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 namespace IncidentQuery.Api.Observability.DependencyInjection;
 
@@ -8,6 +9,8 @@ public static class ObservabilityServiceCollectionExtensions
         this IServiceCollection services)
     {
         services.AddOpenTelemetry()
+            .WithTracing(tracing => tracing
+                .AddSource("Microsoft.AspNetCore"))
             .WithMetrics(metrics =>
             {
                 metrics
