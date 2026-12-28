@@ -14,9 +14,10 @@ public static class EventEndpoints
                 CancellationToken cancellationToken) =>
             {
                 if (string.IsNullOrWhiteSpace(request.Source) ||
+                    string.IsNullOrWhiteSpace(request.Severity) ||
                     string.IsNullOrWhiteSpace(request.Message))
                 {
-                    return Results.BadRequest("Source and Message are required.");
+                    return Results.BadRequest("Source, Severity and Message are required.");
                 }
 
                 var eventId = await eventService.ReceiveEventAsync(
