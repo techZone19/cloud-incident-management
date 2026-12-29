@@ -121,11 +121,13 @@ resource "azurerm_key_vault" "main" {
 }
 
 resource "azurerm_kubernetes_cluster" "main" {
-  name                = "aks-${local.base_name}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  dns_prefix          = local.base_name
-  sku_tier            = "Free"
+  name                      = "aks-${local.base_name}"
+  location                  = azurerm_resource_group.main.location
+  resource_group_name       = azurerm_resource_group.main.name
+  dns_prefix                = local.base_name
+  sku_tier                  = "Free"
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
 
   default_node_pool {
     name            = "system"
@@ -133,6 +135,12 @@ resource "azurerm_kubernetes_cluster" "main" {
     vm_size         = var.aks_node_vm_size
     os_disk_size_gb = 64
     type            = "VirtualMachineScaleSets"
+
+    upgrade_settings {
+      max_surge                     = "10%"
+      drain_timeout_in_minutes      = 0
+      node_soak_duration_in_minutes = 0
+    }
   }
 
   # Keep a traditional fixed node pool; do not enable automatic node provisioning.
@@ -156,4 +164,11 @@ resource "azurerm_kubernetes_cluster" "main" {
   }
 
   tags = local.tags
+}
+
+# Allow the AKS kubelet identity to pull container images from ACR.
+resource "azurerm_role_assignment" "aks_acr_pull" {
+  scope                = azurerm_container_registry.main.id
+  role_definition_name = "AcrPull"
+  principal_id         = azurerm_kubernetes_cluster.main.kubelet_identity[0].object_id
 }
