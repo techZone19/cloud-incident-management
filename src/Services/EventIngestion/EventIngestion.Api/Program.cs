@@ -5,11 +5,11 @@ using EventIngestion.Api.Services;
 using Serilog;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using MassTransit;
-using OpenTelemetry.Trace;
 using MassTransit.Logging;
+using CloudIncidentManagement.Security.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
+
 
 builder.Host.UseSerilog((context, services, configuration) =>
 {
@@ -32,6 +32,10 @@ builder.Services.AddOpenTelemetry()
         .AddSource("Microsoft.AspNetCore")
         .AddSource(DiagnosticHeaders.DefaultListenerName));
 
+builder.Services.AddIncidentApiSecurity(
+    builder.Configuration,
+    builder.Environment);
+
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();
@@ -43,10 +47,13 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false
-});
+}).AllowAnonymous();
 
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
@@ -57,18 +64,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
         [HealthStatus.Degraded] = StatusCodes.Status503ServiceUnavailable,
         [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
     }
-});
-
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready"),
-    ResultStatusCodes =
-    {
-        [HealthStatus.Healthy] = StatusCodes.Status200OK,
-        [HealthStatus.Degraded] = StatusCodes.Status503ServiceUnavailable,
-        [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
-    }
-});
+}).AllowAnonymous();
 
 app.MapEventEndpoints();
 

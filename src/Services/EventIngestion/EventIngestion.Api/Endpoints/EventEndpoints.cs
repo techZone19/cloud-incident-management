@@ -1,5 +1,6 @@
 using EventIngestion.Api.Contracts;
 using EventIngestion.Api.Services;
+using CloudIncidentManagement.Security.Authorization;
 
 namespace EventIngestion.Api.Endpoints;
 
@@ -8,6 +9,7 @@ public static class EventEndpoints
     public static void MapEventEndpoints(this WebApplication app)
     {
         app.MapGroup("/api/events")
+            .RequireAuthorization(IncidentPolicies.Write)
             .MapPost("", async (
                 EventRequest request,
                 IEventIngestionService eventService,

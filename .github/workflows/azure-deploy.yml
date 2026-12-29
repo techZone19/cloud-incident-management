@@ -1,0 +1,225 @@
+
+name: Azure Deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: azure-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, push and deploy to AKS
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: azure-deploy
+
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      AKS_CLUSTER_NAME: ${{ vars.AKS_CLUSTER_NAME }}
+      KEY_VAULT_URI: ${{ vars.KEY_VAULT_URI }}
+      SERVICE_BUS_NAMESPACE_FQDN: ${{ vars.SERVICE_BUS_NAMESPACE_FQDN }}
+      ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+      ENTRA_API_AUDIENCE: ${{ vars.ENTRA_API_AUDIENCE }}
+      EVENT_INGESTION_IDENTITY_CLIENT_ID: ${{ vars.EVENT_INGESTION_IDENTITY_CLIENT_ID }}
+      INCIDENT_WORKER_IDENTITY_CLIENT_ID: ${{ vars.INCIDENT_WORKER_IDENTITY_CLIENT_ID }}
+      INCIDENT_QUERY_IDENTITY_CLIENT_ID: ${{ vars.INCIDENT_QUERY_IDENTITY_CLIENT_ID }}
+
+    steps:
+      - name: Validate deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          required_vars=(
+            AZURE_CLIENT_ID
+            AZURE_TENANT_ID
+            AZURE_SUBSCRIPTION_ID
+            AZURE_RESOURCE_GROUP
+            ACR_NAME
+            AKS_CLUSTER_NAME
+            KEY_VAULT_URI
+            SERVICE_BUS_NAMESPACE_FQDN
+            ENTRA_TENANT_ID
+            ENTRA_API_AUDIENCE
+            EVENT_INGESTION_IDENTITY_CLIENT_ID
+            INCIDENT_WORKER_IDENTITY_CLIENT_ID
+            INCIDENT_QUERY_IDENTITY_CLIENT_ID
+          )
+
+          for name in "${required_vars[@]}"; do
+            value="${!name:-}"
+            if [[ -z "$value" || "$value" == *"<"* ]]; then
+              echo "::error::$name is missing or still contains a placeholder."
+              exit 1
+            fi
+          done
+
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Azure login using OIDC
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve ACR login server
+        id: acr
+        shell: bash
+        run: |
+          set -euo pipefail
+          login_server=$(az acr show \
+            --name "$ACR_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query loginServer \
+            --output tsv)
+
+          echo "login_server=$login_server" >> "$GITHUB_OUTPUT"
+
+      - name: Login to ACR
+        shell: bash
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Build and push Event Ingestion API
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/event-ingestion-api:${GITHUB_SHA}"
+          docker build \
+            --file src/Services/EventIngestion/EventIngestion.Api/Dockerfile \
+            --tag "$image" .
+          docker push "$image"
+
+      - name: Build and push Incident Processing Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/incident-processing-worker:${GITHUB_SHA}"
+          docker build \
+            --file src/Services/IncidentProcessing/IncidentProcessing.Worker/Dockerfile \
+            --tag "$image" .
+          docker push "$image"
+
+      - name: Build and push Incident Query API
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/incident-query-api:${GITHUB_SHA}"
+          docker build \
+            --file src/Services/IncidentQuery/IncidentQuery.Api/Dockerfile \
+            --tag "$image" .
+          docker push "$image"
+
+      - name: Install AKS CLI tools
+        shell: bash
+        run: az aks install-cli
+
+      - name: Get AKS credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          az aks get-credentials \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AKS_CLUSTER_NAME" \
+            --overwrite-existing
+
+          kubelogin convert-kubeconfig -l azurecli
+
+      - name: Create deployment namespace
+        shell: bash
+        run: |
+          kubectl create namespace incident-platform \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Render Kubernetes manifests
+        shell: bash
+        env:
+          ACR_LOGIN_SERVER: ${{ steps.acr.outputs.login_server }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/rendered-manifests"
+          cp infrastructure/azure/kubernetes/*.yml "$RUNNER_TEMP/rendered-manifests/"
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "rendered-manifests"
+
+          replacements = {
+              "<EVENT_INGESTION_IDENTITY_CLIENT_ID>":
+                  os.environ["EVENT_INGESTION_IDENTITY_CLIENT_ID"],
+              "<INCIDENT_WORKER_IDENTITY_CLIENT_ID>":
+                  os.environ["INCIDENT_WORKER_IDENTITY_CLIENT_ID"],
+              "<INCIDENT_QUERY_IDENTITY_CLIENT_ID>":
+                  os.environ["INCIDENT_QUERY_IDENTITY_CLIENT_ID"],
+              "<SERVICE_BUS_NAMESPACE>.servicebus.windows.net":
+                  os.environ["SERVICE_BUS_NAMESPACE_FQDN"],
+              "<ENTRA_TENANT_ID>":
+                  os.environ["ENTRA_TENANT_ID"],
+              "<ENTRA_API_AUDIENCE>":
+                  os.environ["ENTRA_API_AUDIENCE"],
+              "https://kvcimdevinc26.vault.azure.net/":
+                  os.environ["KEY_VAULT_URI"],
+              "acrcimdevinc26.azurecr.io":
+                  os.environ["ACR_LOGIN_SERVER"],
+              "__IMAGE_TAG__":
+                  os.environ["IMAGE_TAG"],
+          }
+
+          for path in directory.glob("*.yml"):
+              content = path.read_text(encoding="utf-8")
+              for old, new in replacements.items():
+                  content = content.replace(old, new)
+
+              if "<EVENT_" in content or "<INCIDENT_" in content:
+                  raise SystemExit(f"Unresolved identity placeholder in {path.name}")
+              if "__IMAGE_TAG__" in content:
+                  raise SystemExit(f"Unresolved image tag in {path.name}")
+
+              path.write_text(content, encoding="utf-8")
+              print(f"Rendered {path.name}")
+          PY
+
+      - name: Apply Kubernetes manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest_dir="$RUNNER_TEMP/rendered-manifests"
+
+          kubectl apply -f "$manifest_dir/serviceaccount.yml"
+          kubectl apply -f "$manifest_dir/configmap.yml"
+          kubectl apply -f "$manifest_dir/event-ingestion.yml"
+          kubectl apply -f "$manifest_dir/incident-processing-worker.yml"
+          kubectl apply -f "$manifest_dir/incident-query.yml"
+
+
+      - name: Verify deployment rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl rollout status deployment/event-ingestion \
+            --namespace incident-platform --timeout=300s
+
+          kubectl rollout status deployment/incident-processing-worker \
+            --namespace incident-platform --timeout=300s
+
+          kubectl rollout status deployment/incident-query \
+            --namespace incident-platform --timeout=300s
+
+          kubectl get deployments,pods,services \
+            --namespace incident-platform

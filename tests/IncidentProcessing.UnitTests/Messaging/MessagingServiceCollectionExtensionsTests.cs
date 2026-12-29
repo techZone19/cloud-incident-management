@@ -46,30 +46,6 @@ public sealed class MessagingServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public async Task AddMessagingTransport_WithAzureConnectionString_RegistersBus()
-    {
-        var configuration = CreateConfiguration(
-            ("Messaging:Transport", "AzureServiceBus"),
-           ("AzureServiceBus:ConnectionString",
-             CreateServiceBusConnectionString(
-             "example.servicebus.windows.net")));
-
-        var services = CreateServices(configuration);
-        var azureConfigured = false;
-
-        services.AddMessagingTransport(
-            configuration,
-            configureAzureServiceBus: (_, _) => azureConfigured = true);
-
-        await using var provider = services.BuildServiceProvider();
-
-        var bus = provider.GetRequiredService<IBusControl>();
-
-        Assert.NotNull(bus);
-        Assert.True(azureConfigured);
-    }
-
-    [Fact]
     public async Task AddMessagingTransport_WithAzureNamespace_RegistersBus()
     {
         var configuration = CreateConfiguration(

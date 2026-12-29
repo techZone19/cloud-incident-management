@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\CloudIncidentManagement.Contracts\CloudIncidentManagement.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\CloudIncidentManagement.Messaging\CloudIncidentManagement.Messaging.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\CloudIncidentManagement.Security\CloudIncidentManagement.Security.csproj" />
   </ItemGroup>
 
   <ItemGroup>

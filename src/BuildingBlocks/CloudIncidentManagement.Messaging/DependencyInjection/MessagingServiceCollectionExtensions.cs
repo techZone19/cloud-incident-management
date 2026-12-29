@@ -1,3 +1,5 @@
+
+using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using CloudIncidentManagement.Contracts.Events;
@@ -87,16 +89,15 @@ public static class MessagingServiceCollectionExtensions
                             context.GetRequiredService<ServiceBusClient>(),
                             context.GetRequiredService<ServiceBusAdministrationClient>());
                     }
-                    else if (!string.IsNullOrWhiteSpace(
-                        settings.ConnectionString))
-                    {
-                        cfg.Host(settings.ConnectionString);
-                    }
                     else
                     {
-                        cfg.Host(
-                            new Uri(
-                                $"sb://{settings.FullyQualifiedNamespace}"));
+                        var namespaceUri = new Uri(
+                            $"sb://{settings.FullyQualifiedNamespace}");
+
+                        cfg.Host(namespaceUri, host =>
+                        {
+                            host.TokenCredential = new DefaultAzureCredential();
+                        });
                     }
 
                     cfg.Message<IncidentCreatedEvent>(
@@ -145,10 +146,12 @@ public static class MessagingServiceCollectionExtensions
                           !string.IsNullOrWhiteSpace(
                               options.AdministrationConnectionString) &&
                           !string.IsNullOrWhiteSpace(options.EmulatorHost)
-                        : !string.IsNullOrWhiteSpace(options.ConnectionString) ||
-                          !string.IsNullOrWhiteSpace(
-                              options.FullyQualifiedNamespace),
-                "Azure Service Bus configuration is incomplete.")
+                        : !string.IsNullOrWhiteSpace(
+                              options.FullyQualifiedNamespace) &&
+                          Uri.CheckHostName(
+                              options.FullyQualifiedNamespace) ==
+                          UriHostNameType.Dns,
+                "Azure Service Bus configuration is incomplete or invalid.")
             .ValidateOnStart();
     }
 

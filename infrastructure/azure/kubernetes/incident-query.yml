@@ -1,0 +1,105 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incident-query
+  namespace: incident-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: incident-query
+  template:
+    metadata:
+      labels:
+        app: incident-query
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: incident-query-identity
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: incident-query
+          image: acrcimdevinc26.azurecr.io/cloud-incident-management/incident-query-api:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: KeyVault__VaultUri
+              valueFrom:
+                configMapKeyRef:
+                  name: incident-platform-config
+                  key: KeyVault__VaultUri
+            - name: Authentication__Mode
+              value: Entra
+            - name: Authentication__Entra__TenantId
+              valueFrom:
+                configMapKeyRef:
+                  name: incident-platform-config
+                  key: Authentication__Entra__TenantId
+            - name: Authentication__Entra__Audience
+              valueFrom:
+                configMapKeyRef:
+                  name: incident-platform-config
+                  key: Authentication__Entra__Audience
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+              ephemeral-storage: "128Mi"
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incident-query
+  namespace: incident-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: incident-query
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

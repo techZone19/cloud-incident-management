@@ -11,6 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
     <PackageReference Include="MassTransit.Azure.ServiceBus.Core" Version="8.5.13" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.13" />
