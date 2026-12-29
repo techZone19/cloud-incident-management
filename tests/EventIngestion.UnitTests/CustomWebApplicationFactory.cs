@@ -1,5 +1,7 @@
+
 using CloudIncidentManagement.Contracts.Events;
 using EventIngestion.Api.Messaging;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -39,8 +41,23 @@ public class CustomWebApplicationFactory
 
         builder.ConfigureTestServices(services =>
         {
+            services
+                .AddAuthentication(options =>
+                {
+                    options.DefaultAuthenticateScheme =
+                        TestAuthenticationHandler.SchemeName;
+                    options.DefaultChallengeScheme =
+                        TestAuthenticationHandler.SchemeName;
+                    options.DefaultForbidScheme =
+                        TestAuthenticationHandler.SchemeName;
+                })
+                .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
+                    TestAuthenticationHandler.SchemeName,
+                    _ => { });
+
             services.RemoveAll<IEventPublisher>();
-            services.AddSingleton<IEventPublisher>(EventPublisherMock.Object);
+            services.AddSingleton<IEventPublisher>(
+                EventPublisherMock.Object);
         });
     }
 }
