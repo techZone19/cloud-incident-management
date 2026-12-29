@@ -92,7 +92,9 @@ jobs:
             "./tests/EventIngestion.UnitTests/EventIngestion.UnitTests.csproj",
             "./tests/IncidentProcessing.UnitTests/IncidentProcessing.UnitTests.csproj",
             "./tests/IncidentProcessing.SqlServer.IntegrationTests/IncidentProcessing.SqlServer.IntegrationTests.csproj",
-            "./tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj"
+            "./tests/IncidentQuery.UnitTests/IncidentQuery.UnitTests.csproj",
+            "./tests/CloudIncidentManagement.Configuration.UnitTests/CloudIncidentManagement.Configuration.UnitTests.csproj",
+            "./tests/CloudIncidentManagement.Security.UnitTests/CloudIncidentManagement.Security.UnitTests.csproj"
           )
 
           foreach ($project in $testProjects) {

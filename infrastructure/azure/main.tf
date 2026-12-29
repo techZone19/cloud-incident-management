@@ -19,12 +19,13 @@ resource "azurerm_resource_group" "main" {
 }
 
 resource "azurerm_container_registry" "main" {
-  name                = "acr${local.compact_name}"
-  resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
-  sku                 = "Basic"
-  admin_enabled       = false
-  tags                = local.tags
+  name                          = "acr${local.compact_name}"
+  resource_group_name           = azurerm_resource_group.main.name
+  location                      = azurerm_resource_group.main.location
+  sku                           = "Basic"
+  admin_enabled                 = false
+  public_network_access_enabled = true
+  tags                          = local.tags
 }
 
 resource "azurerm_log_analytics_workspace" "main" {
@@ -85,7 +86,7 @@ resource "azurerm_mssql_server" "main" {
   administrator_login           = var.sql_admin_username
   administrator_login_password  = var.sql_admin_password
   minimum_tls_version           = "1.2"
-  public_network_access_enabled = true
+  public_network_access_enabled = false
   tags                          = local.tags
 }
 
@@ -98,25 +99,16 @@ resource "azurerm_mssql_database" "main" {
   tags                 = local.tags
 }
 
-# Temporary development connectivity. This permits Azure services broadly;
-# it is not a substitute for private networking or a production firewall design.
-resource "azurerm_mssql_firewall_rule" "allow_azure_services" {
-  name             = "AllowAzureServices"
-  server_id        = azurerm_mssql_server.main.id
-  start_ip_address = "0.0.0.0"
-  end_ip_address   = "0.0.0.0"
-}
-
 resource "azurerm_key_vault" "main" {
-  name                = "kv${local.compact_name}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  tenant_id           = data.azurerm_client_config.current.tenant_id
-  sku_name            = "standard"
-
-  rbac_authorization_enabled = true
-  soft_delete_retention_days = 7
-  purge_protection_enabled   = false
+  name                          = "kv${local.compact_name}"
+  location                      = azurerm_resource_group.main.location
+  resource_group_name           = azurerm_resource_group.main.name
+  tenant_id                     = data.azurerm_client_config.current.tenant_id
+  sku_name                      = "standard"
+  public_network_access_enabled = false
+  rbac_authorization_enabled    = true
+  soft_delete_retention_days    = 7
+  purge_protection_enabled      = true
 
   tags = local.tags
 }
