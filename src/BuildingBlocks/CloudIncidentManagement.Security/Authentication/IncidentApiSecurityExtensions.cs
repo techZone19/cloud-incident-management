@@ -72,17 +72,13 @@ public static class IncidentApiSecurityExtensions
                     $"Unsupported authentication mode: {mode}");
         }
 
-        services.AddAuthorization(options =>
-        {
-            options.AddPolicy(IncidentPolicies.Read, policy =>
+        services.AddAuthorizationBuilder()
+            .AddPolicy(IncidentPolicies.Read, policy =>
                 policy.RequireAuthenticatedUser()
-                      .RequireRole(IncidentPolicies.Read));
-
-            options.AddPolicy(IncidentPolicies.Write, policy =>
+                      .RequireRole(IncidentPolicies.Read))
+            .AddPolicy(IncidentPolicies.Write, policy =>
                 policy.RequireAuthenticatedUser()
                       .RequireRole(IncidentPolicies.Write));
-        });
-
         return services;
     }
 }
