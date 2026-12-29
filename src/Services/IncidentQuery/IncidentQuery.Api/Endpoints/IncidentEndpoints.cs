@@ -1,4 +1,5 @@
 using IncidentQuery.Api.Services;
+using CloudIncidentManagement.Security.Authorization;
 
 namespace IncidentQuery.Api.Endpoints;
 
@@ -7,7 +8,8 @@ public static class IncidentEndpoints
     public static IEndpointRouteBuilder MapIncidentEndpoints(
         this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/incidents");
+        var group = app.MapGroup("/api/incidents")
+            .RequireAuthorization(IncidentPolicies.Read);
 
         group.MapGet("", GetIncidentsAsync);
         group.MapGet("/{eventId:guid}", GetIncidentByEventIdAsync);

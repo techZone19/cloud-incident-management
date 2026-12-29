@@ -9,6 +9,7 @@ using IncidentQuery.Api.HealthChecks;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Serilog;
+using CloudIncidentManagement.Security.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,12 +36,19 @@ builder.Services.AddHealthChecks()
         "redis",
         tags: ["ready"]);
 
+builder.Services.AddIncidentApiSecurity(
+    builder.Configuration,
+    builder.Environment);
+
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false
-});
+}).AllowAnonymous();
 
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
@@ -51,14 +59,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
         [HealthStatus.Degraded] = StatusCodes.Status200OK,
         [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
     }
-});
-
-// Health/status endpoint
-app.MapGet("/", () => Results.Ok(new
-{
-    Service = "Incident Query API",
-    Status = "Running"
-}));
+}).AllowAnonymous();
 
 // Application endpoints
 app.MapIncidentEndpoints();

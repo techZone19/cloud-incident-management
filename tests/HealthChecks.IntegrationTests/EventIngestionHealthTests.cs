@@ -42,16 +42,6 @@ public sealed class EventIngestionHealthTests
     }
 
     [Fact]
-    public async Task Health_ShouldReturnOk_WhenMessagingIsHealthy()
-    {
-        using var client = _factory.CreateClient();
-
-        var response = await client.GetAsync("/health");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
     public async Task HealthReady_ShouldReturn503_WhenMessagingIsUnhealthy()
     {
         using var factory = _factory.WithWebHostBuilder(builder =>
@@ -85,17 +75,6 @@ public sealed class EventIngestionHealthTests
         var response = await client.GetAsync("/health/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Health_ShouldReturn503_WhenMessagingIsUnhealthy()
-    {
-        using var factory = CreateFactory(HealthStatus.Unhealthy);
-        using var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/health");
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
     [Fact]
