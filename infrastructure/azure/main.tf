@@ -1,3 +1,4 @@
+
 data "azurerm_client_config" "current" {}
 
 locals {
@@ -135,6 +136,7 @@ resource "azurerm_kubernetes_cluster" "main" {
     vm_size         = var.aks_node_vm_size
     os_disk_size_gb = 64
     type            = "VirtualMachineScaleSets"
+    vnet_subnet_id  = azurerm_subnet.aks.id
 
     upgrade_settings {
       max_surge                     = "10%"
@@ -148,13 +150,18 @@ resource "azurerm_kubernetes_cluster" "main" {
     mode = "Manual"
   }
 
-  # AKS requires a cluster identity. Application/workload identities and
-  # their role assignments are deliberately deferred to deployment.
+  # AKS cluster identity. Application workloads use separate user-assigned identities.
   identity {
     type = "SystemAssigned"
   }
 
   role_based_access_control_enabled = true
+
+  # Enable Microsoft Entra authentication and Azure RBAC for Kubernetes.
+  azure_active_directory_role_based_access_control {
+    tenant_id          = data.azurerm_client_config.current.tenant_id
+    azure_rbac_enabled = true
+  }
 
   network_profile {
     network_plugin      = "azure"
@@ -164,6 +171,94 @@ resource "azurerm_kubernetes_cluster" "main" {
   }
 
   tags = local.tags
+}
+
+# Separate workload identities for each application service.
+
+resource "azurerm_user_assigned_identity" "event_ingestion" {
+  name                = "id-${local.base_name}-ingestion"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = local.tags
+}
+
+resource "azurerm_user_assigned_identity" "incident_worker" {
+  name                = "id-${local.base_name}-worker"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = local.tags
+}
+
+resource "azurerm_user_assigned_identity" "incident_query" {
+  name                = "id-${local.base_name}-query"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = local.tags
+}
+
+# Federated credentials: each identity trusts only its own ServiceAccount.
+
+resource "azurerm_federated_identity_credential" "event_ingestion" {
+  name                = "fic-${local.base_name}-ingestion"
+  resource_group_name = azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.event_ingestion.id
+
+  issuer  = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject = "system:serviceaccount:incident-platform:event-ingestion-identity"
+
+  audience = ["api://AzureADTokenExchange"]
+}
+
+resource "azurerm_federated_identity_credential" "incident_worker" {
+  name                = "fic-${local.base_name}-worker"
+  resource_group_name = azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.incident_worker.id
+
+  issuer  = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject = "system:serviceaccount:incident-platform:incident-worker-identity"
+
+  audience = ["api://AzureADTokenExchange"]
+}
+
+resource "azurerm_federated_identity_credential" "incident_query" {
+  name                = "fic-${local.base_name}-query"
+  resource_group_name = azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.incident_query.id
+
+  issuer  = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject = "system:serviceaccount:incident-platform:incident-query-identity"
+
+  audience = ["api://AzureADTokenExchange"]
+}
+
+# Event Ingestion can publish, but cannot consume.
+resource "azurerm_role_assignment" "event_ingestion_servicebus" {
+  scope                = azurerm_servicebus_topic.incident_created.id
+  role_definition_name = "Azure Service Bus Data Sender"
+  principal_id         = azurerm_user_assigned_identity.event_ingestion.principal_id
+}
+
+# Worker can consume, but cannot publish.
+resource "azurerm_role_assignment" "incident_worker_servicebus" {
+  scope                = azurerm_servicebus_subscription.incident_processing.id
+  role_definition_name = "Azure Service Bus Data Receiver"
+  principal_id         = azurerm_user_assigned_identity.incident_worker.principal_id
+}
+
+# Worker can read only its own SQL connection-string secret.
+resource "azurerm_role_assignment" "incident_worker_keyvault_secret" {
+  scope = "${azurerm_key_vault.main.id}/secrets/incident-worker-sql-connection-string"
+
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.incident_worker.principal_id
+}
+
+# Query API can read only its own SQL connection-string secret.
+resource "azurerm_role_assignment" "incident_query_keyvault_secret" {
+  scope = "${azurerm_key_vault.main.id}/secrets/incident-query-sql-connection-string"
+
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.incident_query.principal_id
 }
 
 # Allow the AKS kubelet identity to pull container images from ACR.

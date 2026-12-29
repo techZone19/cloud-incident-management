@@ -1,5 +1,24 @@
 
 services:
+
+  servicebus-sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    profiles:
+      - azure-service-bus
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}"
+    volumes:
+      - servicebus_sql_data:/var/opt/mssql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" -b
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
   servicebus-emulator:
     image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
     container_name: servicebus-emulator
@@ -17,13 +36,13 @@ services:
 
     environment:
       ACCEPT_EULA: "${SERVICEBUS_EMULATOR_ACCEPT_EULA:-N}"
-      SQL_SERVER: "sqlserver:1433"
+      SQL_SERVER: "servicebus-sql:1433"
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in your environment or .env}"
       SQL_WAIT_INTERVAL: "15"
       EMULATOR_HTTP_PORT: "5300"
 
     depends_on:
-      sqlserver:
+      servicebus-sql:
         condition: service_healthy
 
     restart: unless-stopped
@@ -162,6 +181,7 @@ services:
       RabbitMQ__Password: "${RABBITMQ_CONSUMER_PASSWORD:?Set RABBITMQ_CONSUMER_PASSWORD}"
       ConnectionStrings__IncidentDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_worker;Password=${INCIDENT_WORKER_DB_PASSWORD:?Set INCIDENT_WORKER_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
       Serilog__WriteTo__1__Args__nodes__0: "http://elasticsearch:9200"
+      KeyVault__VaultUri: ${KEYVAULT_VAULT_URI:-}
 
     depends_on:
       rabbitmq:
@@ -192,6 +212,7 @@ services:
       ConnectionStrings__IncidentReadDatabase: "Server=sqlserver,1433;Database=CloudIncidentManagement;User Id=incident_query_reader;Password=${INCIDENT_QUERY_DB_PASSWORD:?Set INCIDENT_QUERY_DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
       Redis__Configuration: "redis:6379"
       Serilog__WriteTo__1__Args__nodes__0: "http://elasticsearch:9200"
+      KeyVault__VaultUri: ${KEYVAULT_VAULT_URI:-}
 
     depends_on:
       sqlserver:
@@ -233,3 +254,4 @@ volumes:
   prometheus_data:
   grafana_data:
   elasticsearch_data:
+  servicebus_sql_data:

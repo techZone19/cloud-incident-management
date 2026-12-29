@@ -4,12 +4,12 @@ using IncidentQuery.Api.Caching.DependencyInjection;
 using IncidentQuery.Api.Resilience.DependencyInjection;
 using IncidentQuery.Api.Observability.DependencyInjection;
 using IncidentQuery.Api.Services.DependencyInjection;
-using OpenTelemetry.Metrics;
 using IncidentQuery.Api.HealthChecks;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Serilog;
 using CloudIncidentManagement.Security.Authentication;
+using CloudIncidentManagement.Configuration.KeyVault;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +19,16 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .ReadFrom.Configuration(context.Configuration)
         .ReadFrom.Services(services);
 });
+
+await KeyVaultConnectionStringLoader.LoadAsync(
+    builder.Configuration,
+    "incident-query-sql-connection-string",
+    "IncidentReadDatabase");
+
+await KeyVaultConnectionStringLoader.LoadSecretAsync(
+    builder.Configuration,
+    "incident-query-redis-connection-string",
+    "Redis:Configuration");
 
 // Register application and infrastructure modules
 builder.Services

@@ -6,7 +6,6 @@ using IncidentProcessing.Worker.Messaging;
 using IncidentProcessing.Worker.Persistence;
 using IncidentProcessing.Worker.Processing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using IncidentProcessing.Worker.HealthChecks;
 using Microsoft.AspNetCore.Builder;
@@ -14,9 +13,8 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Serilog;
-using MassTransit;
-using OpenTelemetry.Trace;
 using MassTransit.Logging;
+using CloudIncidentManagement.Configuration.KeyVault;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,6 +24,11 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .ReadFrom.Configuration(context.Configuration)
         .ReadFrom.Services(services);
 });
+
+await KeyVaultConnectionStringLoader.LoadAsync(
+    builder.Configuration,
+    "incident-worker-sql-connection-string",
+    "IncidentDatabase");
 
 var incidentConnectionString =
     builder.Configuration.GetConnectionString("IncidentDatabase");

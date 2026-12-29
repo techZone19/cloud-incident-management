@@ -18,3 +18,15 @@
 .env.*
 !.env.example
 **/secrets.json
+
+# Terraform state and plans
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/terraform.tfstate*
+**/.terraform/
+
+# Local build and diagnostic artifacts
+**/coverage/
+**/logs/
+*.log

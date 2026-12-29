@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/" />
   <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/CloudIncidentManagement.Configuration/CloudIncidentManagement.Configuration.csproj" />
     <Project Path="src/BuildingBlocks/CloudIncidentManagement.Contracts/CloudIncidentManagement.Contracts.csproj" />
     <Project Path="src/BuildingBlocks/CloudIncidentManagement.Messaging/CloudIncidentManagement.Messaging.csproj" />
     <Project Path="src/BuildingBlocks/CloudIncidentManagement.Security/CloudIncidentManagement.Security.csproj" />
@@ -25,6 +26,7 @@
     <Project Path="tests/IncidentQuery.IntegrationTests/IncidentQuery.IntegrationTests.csproj" />
     <Project Path="tests/HealthChecks.IntegrationTests/HealthChecks.IntegrationTests.csproj" />
     <Project Path="tests/CloudIncidentManagement.ApiSecurity.IntegrationTests/CloudIncidentManagement.ApiSecurity.IntegrationTests.csproj" />
+    <Project Path="tests/CloudIncidentManagement.Configuration.UnitTests/CloudIncidentManagement.Configuration.UnitTests.csproj" />
     <Project Path="tests/CloudIncidentManagement.Security.UnitTests/CloudIncidentManagement.Security.UnitTests.csproj" />
   </Folder>
 </Solution>
