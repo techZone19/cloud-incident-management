@@ -1,0 +1,145 @@
+
+name: Azure Environment Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      resource_group:
+        description: "Azure resource group to delete"
+        required: true
+        type: choice
+        options:
+          - rg-cim-dev-inc26
+
+      confirmation:
+        description: "Type DELETE-rg-cim-dev-inc26 to confirm deletion"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-environment-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Validate and Delete Azure Environment
+    runs-on: ubuntu-latest
+
+    # Configure this GitHub Environment with required reviewers.
+    environment: azure-deploy
+
+    env:
+      AZURE_RESOURCE_GROUP: ${{ inputs.resource_group }}
+      CLEANUP_CONFIRMATION: ${{ inputs.confirmation }}
+      EXPECTED_CONFIRMATION: DELETE-rg-cim-dev-inc26
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+    steps:
+      - name: Validate cleanup request
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$AZURE_RESOURCE_GROUP" != "rg-cim-dev-inc26" ]]; then
+            echo "::error::Unexpected resource group."
+            exit 1
+          fi
+
+          if [[ "$CLEANUP_CONFIRMATION" != "$EXPECTED_CONFIRMATION" ]]; then
+            echo "::error::Confirmation text does not match."
+            exit 1
+          fi
+
+          if [[ -z "$AZURE_SUBSCRIPTION_ID" || -z "$AZURE_CLIENT_ID" || -z "$AZURE_TENANT_ID" ]]; then
+            echo "::error::Azure authentication variables are missing."
+            exit 1
+          fi
+
+          echo "Cleanup request validated."
+
+      - name: Azure login using OIDC
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Validate Azure subscription and resource group
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CURRENT_SUBSCRIPTION=$(az account show --query id -o tsv)
+
+          if [[ "$CURRENT_SUBSCRIPTION" != "$AZURE_SUBSCRIPTION_ID" ]]; then
+            echo "::error::Unexpected Azure subscription."
+            exit 1
+          fi
+
+          if ! az group exists \
+            --name "$AZURE_RESOURCE_GROUP" \
+            --output tsv | grep -qx true; then
+            echo "::error::Resource group does not exist."
+            exit 1
+          fi
+
+          echo "Subscription and resource group validated."
+
+      - name: Display resources scheduled for deletion
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Resources in $AZURE_RESOURCE_GROUP:"
+          az resource list \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query "[].{Name:name,Type:type,Location:location}" \
+            --output table
+
+      - name: Delete Azure resource group
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Deleting resource group: $AZURE_RESOURCE_GROUP"
+
+          az group delete \
+            --name "$AZURE_RESOURCE_GROUP" \
+            --yes \
+            --no-wait
+
+          echo "Resource group deletion requested."
+
+      - name: Verify resource group deletion
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Waiting for resource group deletion..."
+
+          for attempt in $(seq 1 60); do
+            EXISTS=$(az group exists \
+              --name "$AZURE_RESOURCE_GROUP" \
+              --output tsv)
+
+            if [[ "$EXISTS" == "false" ]]; then
+              echo "Resource group successfully deleted."
+              exit 0
+            fi
+
+            echo "Deletion still in progress. Attempt $attempt/60."
+            sleep 30
+          done
+
+          echo "::error::Deletion has not completed within the verification window."
+          exit 1
+
+      - name: Azure Logout
+        if: always()
+        run: az logout
