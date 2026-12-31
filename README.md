@@ -4,7 +4,7 @@ An event-driven cloud incident management platform built with **.NET 11, C#, Mas
 
 The project demonstrates enterprise-oriented software engineering practices, including asynchronous event processing, reliable messaging, data persistence, CQRS-style separation, automated testing, security, and DevOps automation.
 
-The longer-term goal is to extend the platform with Azure cloud deployment, observability, and AI-assisted incident analysis.
+The platform includes a validated Azure deployment using AKS, Azure Service Bus, Azure SQL Database, Azure Managed Redis, Microsoft Entra ID workload identity, and Azure Key Vault. Application-level Prometheus metrics and Grafana Redis monitoring are implemented. Additional Azure-native monitoring integrations and AI-assisted incident analysis remain future enhancements.
 
 ## Project Overview
 
@@ -75,12 +75,12 @@ The following records document key architectural decisions and their trade-offs:
 | Event Ingestion API | Receives operational events and publishes them through MassTransit | Implemented |
 | MassTransit | Provides the messaging abstraction and consumer integration | Implemented |
 | RabbitMQ | Provides asynchronous messaging and queue-based delivery | Implemented and integration-tested |
-| Azure Service Bus | Provides topic/subscription-based messaging | Implemented and emulator-tested |
+| Azure Service Bus | Provides topic/subscription-based messaging | Implemented, emulator-tested and validated in Azure |
 | Incident Processing Worker | Consumes events, validates messages, handles failures, and persists incidents | Implemented |
 | SQL Server | Stores persisted incident information | Implemented |
 | Incident Query API | Provides read-only, paginated, and filtered incident queries | Implemented |
 
-Real Azure cloud authentication, managed identity, RBAC, and networking validation remain outstanding.
+The platform has been deployed and functionally validated in Azure. The deployment includes Microsoft Entra ID authentication and application roles, AKS workload identity, Azure Service Bus, Azure SQL persistence, Azure Key Vault integration, and authenticated incident querying. Advanced AKS monitoring integrations are intentionally deferred; see the Azure deployment section below.
 
 ### CQRS-Style Separation
 
@@ -135,7 +135,78 @@ This is a logical CQRS separation. Separate read and write databases, dedicated 
 - Restricted SQL permissions for the Query API.
 - Local secrets managed through .NET User Secrets and environment configuration.
 - Local environment files and generated configuration excluded from source control.
-- Production Azure integration is intended to use Microsoft Entra ID, managed identities, and Azure Key Vault.
+- - Azure security integration has been deployed and validated using Microsoft Entra ID, AKS workload identity, Azure Key Vault and scoped RBAC.
+  - Azure APIs use Microsoft Entra ID JWT authentication and application roles (Incidents.Read and Incidents.Write).
+  - AKS workloads authenticate to Azure services using federated workload identities, avoiding application-managed client secrets.
+  - Azure Key Vault stores sensitive application configuration, including SQL connection strings.
+  - Workload identities receive scoped RBAC permissions for their required Azure resources.
+  - GitHub Actions uses OIDC authentication for Azure deployment.
+
+
+## Azure Deployment and Validation
+
+The platform was deployed to Microsoft Azure using Terraform, Docker containers, GitHub Actions and Azure Kubernetes Service (AKS).
+
+### Deployed Azure services
+
+| Azure service | Purpose |
+|---|---|
+| Azure Kubernetes Service (AKS) | Hosts the three application workloads |
+| Azure Container Registry | Stores application container images |
+| Azure Service Bus | Provides topic/subscription-based asynchronous messaging |
+| Azure SQL Database | Persists incident information |
+| Azure Key Vault | Stores application secrets and connection strings |
+| Azure Managed Redis | Provides optional caching for incident queries |
+| Log Analytics Workspace | Provides the foundation for Azure log collection |
+| Application Insights | Provides the application monitoring resource |
+| User-assigned managed identities | Enable secure workload authentication |
+
+### Application workloads
+
+The AKS cluster runs:
+
+- Event Ingestion API
+- Incident Processing Worker
+- Incident Query API
+
+The Worker database migration runs as a separate Kubernetes Job before application workloads are deployed. This prevents multiple application replicas from competing to apply schema migrations.
+
+### Security implementation
+
+- Microsoft Entra ID JWT authentication for API access.
+- Application roles for read and write authorization.
+- AKS workload identity with federated credentials.
+- Azure RBAC for scoped resource access.
+- Key Vault integration for sensitive configuration.
+- GitHub Actions OIDC authentication for deployment.
+
+### End-to-end validation
+
+The Azure deployment was validated using a real incident event:
+
+1. An authenticated request submitted an incident to Event Ingestion API.
+2. The API published the event through Azure Service Bus.
+3. The Incident Processing Worker consumed the message.
+4. The Worker persisted the incident in Azure SQL Database.
+5. The authenticated Incident Query API returned the persisted incident.
+
+The write request returned HTTP 202 Accepted, and the authenticated query returned HTTP 200 OK.
+
+### Redis caching
+
+Incident Query uses Redis as an optional cache with SQL Server as the source of truth. If Redis is unavailable, the application can fall back to SQL Server.
+
+### Deferred monitoring integrations
+
+To control Azure consumption costs, the following integrations were intentionally deferred:
+
+- AKS Container Insights log collection.
+- Azure Monitor managed Prometheus collection.
+- Azure Managed Grafana dashboards and additional alerting integrations.
+
+Provisioning Log Analytics and Application Insights resources does not automatically enable AKS Container Insights or managed Prometheus collection.
+
+These integrations remain possible future extensions and can be provisioned through Terraform when operational requirements justify the additional cost.
 
 ## API Endpoints
 
@@ -147,33 +218,42 @@ This is a logical CQRS separation. Separate read and write databases, dedicated 
 
 The incident query endpoint supports parameters such as `page`, `pageSize`, and `severity`.
 
+
+
 ## Technology Stack
 
-### Currently implemented
+### Implemented and validated
 
 - .NET 11 / C#
 - ASP.NET Core Web API
 - Entity Framework Core
 - MassTransit 8.5.13
 - RabbitMQ 4
-- Azure Service Bus transport (emulator-tested)
-- SQL Server 2022
+- Azure Service Bus
+- SQL Server 2022 and Azure SQL Database
+- Redis and Azure Managed Redis
+- Azure Kubernetes Service (AKS)
+- Azure Container Registry
+- Azure Key Vault
+- Microsoft Entra ID and workload identity
+- Terraform
 - Docker and Docker Compose
-- GitHub Actions
+- Kubernetes
+- GitHub Actions with OIDC authentication
+- Distributed trace-context propagation and correlation
+- Prometheus metrics instrumentation and scraping
+- Grafana dashboard for Redis cache monitoring
 - xUnit
 - SonarCloud and security scanning workflows
 
-### Planned technologies and capabilities
+### Planned enhancements
 
-- **Azure cloud deployment:** App Services, Azure Functions, Azure Container Registry, AKS, Key Vault, and Application Insights
-- **Azure integration:** Real Azure Service Bus namespace, managed identity, RBAC, and cloud networking validation
-- **Container orchestration:** Kubernetes
-- **Infrastructure as Code:** Terraform
-- **Observability:** OpenTelemetry, Prometheus, and Grafana
-- **Centralized logging:** Elasticsearch
-- **AI-assisted incident analysis:** Analysis of incidents, application logs, and pipeline failures
-- **Knowledge retrieval:** Runbook retrieval and Retrieval-Augmented Generation (RAG)
-- **Incident lifecycle:** Automated notifications and incident management workflows
+- AKS Container Insights integration
+- Azure Monitor managed Prometheus integration
+- Azure Managed Grafana integration
+- AI-assisted incident analysis
+- Runbook and knowledge retrieval using RAG
+- Automated incident notifications and incident lifecycle management
 
 ## Testing
 
@@ -575,22 +655,24 @@ Keep all credentials in .NET User Secrets or local environment configuration. Ne
 
 ## Roadmap
 
-The project is being developed incrementally.
+The core platform, distributed tracing, application metrics, Grafana dashboard, and Azure deployment baseline have been implemented and functionally validated.
 
-Planned enhancements include:
+Future enhancements include:
 
-1. Cloud deployment using Azure services.
-2. Real Azure Service Bus integration with managed identity and RBAC validation.
-3. Kubernetes-based deployment and orchestration with AKS.
-4. Infrastructure provisioning using Terraform.
-5. Distributed tracing, metrics, and centralized observability.
-6. AI-assisted analysis of incidents, logs, and pipeline failures.
-7. Runbook and knowledge retrieval using RAG.
-8. Automated incident notifications and lifecycle management.
+1. AKS Container Insights integration.
+2. Azure Monitor managed Prometheus integration.
+3. Azure Managed Grafana integration.
+4. AI-assisted analysis of incidents, application logs, and pipeline failures.
+5. Runbook and knowledge retrieval using RAG.
+6. Automated incident notifications and incident lifecycle management.
+
+Azure-native monitoring integrations are intentionally deferred to control monitoring ingestion and operational costs. Existing Prometheus instrumentation and Grafana monitoring remain implemented.
+
+
 
 ## Project Status
 
-**Active development — core event processing workflow implemented.**
+**Core implementation and Azure deployment baseline completed and functionally validated.**
 
 The current implementation includes:
 
@@ -599,6 +681,16 @@ The current implementation includes:
 - Background processing and SQL Server persistence.
 - Bounded retries, circuit-breaker protection, and idempotent processing.
 - Incident querying through a separate read API.
-- Unit tests and broker integration tests against RabbitMQ and Azure Service Bus Emulator.
+- Redis cache-aside implementation with SQL fallback.
+- Microsoft Entra ID authentication and role-based API authorization.
+- AKS workload identity and Azure Key Vault integration.
+- Terraform-based Azure infrastructure provisioning.
+- GitHub Actions deployment workflow with database migration orchestration.
+- Distributed trace-context propagation and correlation across application services and messaging.
+- Prometheus metrics instrumentation, scraping configuration, and Redis cache monitoring.
+- Grafana dashboard covering Redis cache hits, misses, and failures.
+- Unit and integration testing, including messaging and Azure deployment validation.
 
-Real Azure cloud authentication and networking, cloud deployment, advanced observability, and AI-assisted capabilities remain part of the roadmap.
+Azure-native monitoring integrations, including Container Insights, managed Prometheus, and Azure Managed Grafana, remain deferred to control operational costs.
+
+The Azure environment is intended for temporary validation. Terraform configuration, Kubernetes manifests, and deployment workflows are retained in the repository so the environment can be recreated when required.

@@ -13,7 +13,7 @@ resource "azurerm_federated_identity_credential" "github_actions" {
   parent_id           = azurerm_user_assigned_identity.github_actions.id
 
   issuer   = "https://token.actions.githubusercontent.com"
-  subject  = "repo:techZone19/cloud-incident-management:environment:azure-deploy"
+  subject  = "repo:techZone19@192142188/cloud-incident-management@1466475390:environment:azure-deploy"
   audience = ["api://AzureADTokenExchange"]
 }
 
@@ -21,6 +21,13 @@ resource "azurerm_federated_identity_credential" "github_actions" {
 resource "azurerm_role_assignment" "github_actions_acr_push" {
   scope                = azurerm_container_registry.main.id
   role_definition_name = "AcrPush"
+  principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
+}
+
+# Allows GitHub Actions to read ACR metadata.
+resource "azurerm_role_assignment" "github_actions_acr_reader" {
+  scope                = azurerm_container_registry.main.id
+  role_definition_name = "Reader"
   principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
 }
 
@@ -36,5 +43,11 @@ resource "azurerm_role_assignment" "github_actions_aks_namespace_writer" {
   scope = "${azurerm_kubernetes_cluster.main.id}/namespaces/incident-platform"
 
   role_definition_name = "Azure Kubernetes Service RBAC Writer"
+  principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
+}
+
+resource "azurerm_role_assignment" "github_actions_aks_namespace_contributor" {
+  scope                = azurerm_kubernetes_cluster.main.id
+  role_definition_name = "Azure Kubernetes Service Namespace Contributor"
   principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
 }

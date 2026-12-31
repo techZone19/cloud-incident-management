@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: incident-db-migration-__IMAGE_TAG__
+  namespace: incident-platform
+  labels:
+    app: incident-db-migration
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: incident-db-migration
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: incident-worker-identity
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: database-migration
+          image: acrcimdevinc26.azurecr.io/cloud-incident-management/incident-processing-worker:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          command:
+            - dotnet
+            - IncidentProcessing.Worker.dll
+            - --migrate
+          env:
+            - name: KeyVault__VaultUri
+              valueFrom:
+                configMapKeyRef:
+                  name: incident-platform-config
+                  key: KeyVault__VaultUri
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: "128Mi"
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

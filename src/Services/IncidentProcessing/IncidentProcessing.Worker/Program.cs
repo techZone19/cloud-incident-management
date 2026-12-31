@@ -1,3 +1,4 @@
+
 using CloudIncidentManagement.Contracts.Events;
 using CloudIncidentManagement.Messaging.Configuration;
 using CloudIncidentManagement.Messaging.DependencyInjection;
@@ -41,6 +42,27 @@ if (string.IsNullOrWhiteSpace(incidentConnectionString))
 
 builder.Services.AddDbContextFactory<IncidentDbContext>(
     options => options.UseSqlServer(incidentConnectionString));
+
+if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
+{
+    await using var migrationHost = builder.Build();
+
+    await using var scope = migrationHost.Services.CreateAsyncScope();
+
+    var dbContextFactory = scope.ServiceProvider
+        .GetRequiredService<IDbContextFactory<IncidentDbContext>>();
+
+    await using var dbContext =
+        await dbContextFactory.CreateDbContextAsync();
+
+    Log.Information("Applying pending Incident database migrations.");
+
+    await dbContext.Database.MigrateAsync();
+
+    Log.Information("Incident database migrations completed successfully.");
+
+    return;
+}
 
 builder.Services.AddScoped<IIncidentProcessor, SqlIncidentProcessor>();
 

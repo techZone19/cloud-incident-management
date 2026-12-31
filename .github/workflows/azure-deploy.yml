@@ -3,6 +3,12 @@ name: Azure Deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      restart_worker_only:
+        description: "Restart the existing Incident Processing Worker without rebuilding images"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,9 +82,11 @@ jobs:
 
       - name: Resolve ACR login server
         id: acr
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
+
           login_server=$(az acr show \
             --name "$ACR_NAME" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
@@ -88,37 +96,50 @@ jobs:
           echo "login_server=$login_server" >> "$GITHUB_OUTPUT"
 
       - name: Login to ACR
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: az acr login --name "$ACR_NAME"
 
       - name: Build and push Event Ingestion API
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
+
           image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/event-ingestion-api:${GITHUB_SHA}"
+
           docker build \
             --file src/Services/EventIngestion/EventIngestion.Api/Dockerfile \
             --tag "$image" .
+
           docker push "$image"
 
       - name: Build and push Incident Processing Worker
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
+
           image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/incident-processing-worker:${GITHUB_SHA}"
+
           docker build \
             --file src/Services/IncidentProcessing/IncidentProcessing.Worker/Dockerfile \
             --tag "$image" .
+
           docker push "$image"
 
       - name: Build and push Incident Query API
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
+
           image="${{ steps.acr.outputs.login_server }}/cloud-incident-management/incident-query-api:${GITHUB_SHA}"
+
           docker build \
             --file src/Services/IncidentQuery/IncidentQuery.Api/Dockerfile \
             --tag "$image" .
+
           docker push "$image"
 
       - name: Install AKS CLI tools
@@ -129,6 +150,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           az aks get-credentials \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --name "$AKS_CLUSTER_NAME" \
@@ -139,10 +161,11 @@ jobs:
       - name: Create deployment namespace
         shell: bash
         run: |
-          kubectl create namespace incident-platform \
-            --dry-run=client -o yaml | kubectl apply -f -
+          set -euo pipefail
+          kubectl get namespace incident-platform
 
       - name: Render Kubernetes manifests
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         env:
           ACR_LOGIN_SERVER: ${{ steps.acr.outputs.login_server }}
@@ -182,32 +205,84 @@ jobs:
 
           for path in directory.glob("*.yml"):
               content = path.read_text(encoding="utf-8")
+
               for old, new in replacements.items():
                   content = content.replace(old, new)
 
               if "<EVENT_" in content or "<INCIDENT_" in content:
-                  raise SystemExit(f"Unresolved identity placeholder in {path.name}")
+                  raise SystemExit(
+                      f"Unresolved identity placeholder in {path.name}"
+                  )
+
               if "__IMAGE_TAG__" in content:
-                  raise SystemExit(f"Unresolved image tag in {path.name}")
+                  raise SystemExit(
+                      f"Unresolved image tag in {path.name}"
+                  )
 
               path.write_text(content, encoding="utf-8")
               print(f"Rendered {path.name}")
           PY
 
-      - name: Apply Kubernetes manifests
+      - name: Apply prerequisites and run database migration
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
-          manifest_dir="$RUNNER_TEMP/rendered-manifests"
 
+          manifest_dir="$RUNNER_TEMP/rendered-manifests"
+          migration_job="incident-db-migration-${GITHUB_SHA}"
+
+          # Apply prerequisites required by the migration Job.
           kubectl apply -f "$manifest_dir/serviceaccount.yml"
           kubectl apply -f "$manifest_dir/configmap.yml"
+
+          # Execute EF Core migrations using the Worker identity.
+          kubectl apply -f "$manifest_dir/incident-database-migration.yml"
+
+          # Wait for migration completion.
+          if ! kubectl wait \
+            --for=condition=complete \
+            "job/$migration_job" \
+            --namespace incident-platform \
+            --timeout=300s; then
+
+            echo "::error::Database migration failed."
+
+            kubectl describe job "$migration_job" \
+              --namespace incident-platform || true
+
+            kubectl logs "job/$migration_job" \
+              --namespace incident-platform \
+              --all-containers=true || true
+
+            exit 1
+          fi
+
+          echo "Database migration completed successfully."
+
+      - name: Deploy application workloads
+        if: ${{ !inputs.restart_worker_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          manifest_dir="$RUNNER_TEMP/rendered-manifests"
+
           kubectl apply -f "$manifest_dir/event-ingestion.yml"
           kubectl apply -f "$manifest_dir/incident-processing-worker.yml"
           kubectl apply -f "$manifest_dir/incident-query.yml"
 
+      - name: Restart Incident Processing Worker
+        if: ${{ inputs.restart_worker_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl rollout restart deployment/incident-processing-worker \
+            --namespace incident-platform
 
       - name: Verify deployment rollout
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -223,3 +298,19 @@ jobs:
 
           kubectl get deployments,pods,services \
             --namespace incident-platform
+
+      - name: Verify worker restart
+        if: ${{ inputs.restart_worker_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl rollout status deployment/incident-processing-worker \
+            --namespace incident-platform --timeout=300s
+
+          kubectl get deployment/incident-processing-worker \
+            --namespace incident-platform
+
+          kubectl get pods \
+            --namespace incident-platform \
+            -l app=incident-processing-worker

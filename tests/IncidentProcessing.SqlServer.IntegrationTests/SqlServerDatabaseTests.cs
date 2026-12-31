@@ -36,4 +36,21 @@ public sealed class SqlServerDatabaseTests
         // Also verifies that the Incidents table exists.
         await dbContext.Incidents.CountAsync();
     }
+
+
+    [Fact]
+    public async Task Database_MigrateAsync_ShouldBeIdempotent()
+    {
+        await using var dbContext = _fixture.CreateDbContext();
+
+        await dbContext.Database.MigrateAsync();
+
+        var pendingMigrations =
+            await dbContext.Database.GetPendingMigrationsAsync();
+
+        Assert.Empty(pendingMigrations);
+
+        Assert.True(await dbContext.Database.CanConnectAsync());
+    }
+
 }
