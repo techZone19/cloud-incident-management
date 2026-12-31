@@ -4,6 +4,9 @@ name: Azure Environment Cleanup
 on:
   workflow_dispatch:
     inputs:
+      # Explicit allowlist of resource groups that this workflow is permitted
+      # to delete. Add a new resource group here only after reviewing its
+      # ownership, purpose and cleanup requirements.
       resource_group:
         description: "Azure resource group to delete"
         required: true
@@ -11,6 +14,8 @@ on:
         options:
           - rg-cim-dev-inc26
 
+      # Require the operator to type DELETE-<resource_group> explicitly.
+      # This provides an additional safeguard against accidental deletion.
       confirmation:
         description: "Type DELETE-rg-cim-dev-inc26 to confirm deletion"
         required: true
@@ -35,7 +40,9 @@ jobs:
     env:
       AZURE_RESOURCE_GROUP: ${{ inputs.resource_group }}
       CLEANUP_CONFIRMATION: ${{ inputs.confirmation }}
-      EXPECTED_CONFIRMATION: DELETE-rg-cim-dev-inc26
+      # Derive the expected confirmation from the selected resource group.
+      # This avoids maintaining separate hardcoded confirmation values.
+      EXPECTED_CONFIRMATION: DELETE-${{ inputs.resource_group }}
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
