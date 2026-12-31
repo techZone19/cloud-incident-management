@@ -45,3 +45,9 @@ resource "azurerm_role_assignment" "github_actions_aks_namespace_writer" {
   role_definition_name = "Azure Kubernetes Service RBAC Writer"
   principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
 }
+
+resource "azurerm_role_assignment" "github_actions_aks_namespace_contributor" {
+  scope                = azurerm_kubernetes_cluster.main.id
+  role_definition_name = "Azure Kubernetes Service Namespace Contributor"
+  principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
+}
