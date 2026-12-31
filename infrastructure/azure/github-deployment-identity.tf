@@ -13,7 +13,7 @@ resource "azurerm_federated_identity_credential" "github_actions" {
   parent_id           = azurerm_user_assigned_identity.github_actions.id
 
   issuer   = "https://token.actions.githubusercontent.com"
-  subject  = "repo:techZone19/cloud-incident-management:environment:azure-deploy"
+  subject  = "repo:techZone19@192142188/cloud-incident-management@1466475390:environment:azure-deploy"
   audience = ["api://AzureADTokenExchange"]
 }
 
