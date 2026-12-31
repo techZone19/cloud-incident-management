@@ -24,6 +24,13 @@ resource "azurerm_role_assignment" "github_actions_acr_push" {
   principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
 }
 
+# Allows GitHub Actions to read ACR metadata.
+resource "azurerm_role_assignment" "github_actions_acr_reader" {
+  scope                = azurerm_container_registry.main.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.github_actions.principal_id
+}
+
 # Allows GitHub Actions to retrieve non-admin AKS credentials.
 resource "azurerm_role_assignment" "github_actions_aks_cluster_user" {
   scope                = azurerm_kubernetes_cluster.main.id
