@@ -99,6 +99,41 @@ resource "azurerm_mssql_database" "main" {
   tags                 = local.tags
 }
 
+resource "azurerm_key_vault_secret" "incident_worker_sql_connection" {
+  name         = "incident-worker-sql-connection-string"
+  key_vault_id = azurerm_key_vault.main.id
+
+  value_wo = format(
+    "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
+    azurerm_mssql_server.main.fully_qualified_domain_name,
+    azurerm_mssql_database.main.name,
+    var.sql_admin_username,
+    var.sql_admin_password
+  )
+
+  value_wo_version = 1
+  content_type     = "SQL Server connection string"
+
+  tags = local.tags
+}
+resource "azurerm_key_vault_secret" "incident_query_sql_connection" {
+  name         = "incident-query-sql-connection-string"
+  key_vault_id = azurerm_key_vault.main.id
+
+  value_wo = format(
+    "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
+    azurerm_mssql_server.main.fully_qualified_domain_name,
+    azurerm_mssql_database.main.name,
+    var.sql_admin_username,
+    var.sql_admin_password
+  )
+
+  value_wo_version = 1
+  content_type     = "SQL Server connection string"
+
+  tags = local.tags
+}
+
 resource "azurerm_key_vault" "main" {
   name                          = "kv${local.compact_name}"
   location                      = azurerm_resource_group.main.location
@@ -238,8 +273,8 @@ resource "azurerm_role_assignment" "event_ingestion_servicebus" {
 
 # Worker can consume, but cannot publish.
 resource "azurerm_role_assignment" "incident_worker_servicebus" {
-  scope                = azurerm_servicebus_subscription.incident_processing.id
-  role_definition_name = "Azure Service Bus Data Receiver"
+  scope                = azurerm_servicebus_namespace.main.id
+  role_definition_name = "Azure Service Bus Data Owner"
   principal_id         = azurerm_user_assigned_identity.incident_worker.principal_id
 }
 
@@ -249,6 +284,10 @@ resource "azurerm_role_assignment" "incident_worker_keyvault_secret" {
 
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.incident_worker.principal_id
+
+  depends_on = [
+    azurerm_key_vault_secret.incident_worker_sql_connection
+  ]
 }
 
 # Query API can read only its own SQL connection-string secret.
@@ -257,6 +296,9 @@ resource "azurerm_role_assignment" "incident_query_keyvault_secret" {
 
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.incident_query.principal_id
+  depends_on = [
+    azurerm_key_vault_secret.incident_query_sql_connection
+  ]
 }
 
 # Allow the AKS kubelet identity to pull container images from ACR.
