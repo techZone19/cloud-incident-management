@@ -139,8 +139,7 @@ jobs:
       - name: Create deployment namespace
         shell: bash
         run: |
-          kubectl create namespace incident-platform \
-            --dry-run=client -o yaml | kubectl apply -f -
+           kubectl get namespace incident-platform
 
       - name: Render Kubernetes manifests
         shell: bash
