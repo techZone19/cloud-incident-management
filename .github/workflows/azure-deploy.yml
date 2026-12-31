@@ -3,6 +3,12 @@ name: Azure Deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      restart_worker_only:
+        description: "Restart the existing Incident Processing Worker without rebuilding images"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,6 +82,7 @@ jobs:
 
       - name: Resolve ACR login server
         id: acr
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -88,10 +95,12 @@ jobs:
           echo "login_server=$login_server" >> "$GITHUB_OUTPUT"
 
       - name: Login to ACR
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: az acr login --name "$ACR_NAME"
 
       - name: Build and push Event Ingestion API
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -102,6 +111,7 @@ jobs:
           docker push "$image"
 
       - name: Build and push Incident Processing Worker
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -112,6 +122,7 @@ jobs:
           docker push "$image"
 
       - name: Build and push Incident Query API
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -139,9 +150,11 @@ jobs:
       - name: Create deployment namespace
         shell: bash
         run: |
-           kubectl get namespace incident-platform
+          set -euo pipefail
+          kubectl get namespace incident-platform
 
       - name: Render Kubernetes manifests
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         env:
           ACR_LOGIN_SERVER: ${{ steps.acr.outputs.login_server }}
@@ -194,6 +207,7 @@ jobs:
           PY
 
       - name: Apply Kubernetes manifests
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -205,8 +219,17 @@ jobs:
           kubectl apply -f "$manifest_dir/incident-processing-worker.yml"
           kubectl apply -f "$manifest_dir/incident-query.yml"
 
+      - name: Restart Incident Processing Worker
+        if: ${{ inputs.restart_worker_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl rollout restart deployment/incident-processing-worker \
+            --namespace incident-platform
 
       - name: Verify deployment rollout
+        if: ${{ !inputs.restart_worker_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -222,3 +245,19 @@ jobs:
 
           kubectl get deployments,pods,services \
             --namespace incident-platform
+
+      - name: Verify worker restart
+        if: ${{ inputs.restart_worker_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl rollout status deployment/incident-processing-worker \
+            --namespace incident-platform --timeout=300s
+
+          kubectl get deployment/incident-processing-worker \
+            --namespace incident-platform
+
+          kubectl get pods \
+            --namespace incident-platform \
+            -l app=incident-processing-worker
